@@ -1111,9 +1111,13 @@ function createAutoQA(deps) {
     const parts = [];
     parts.push(m.learning.ok ? `学習は${m.learning.expectedStageCount}段階すべてを完走しました。` : `学習は完走していません(${m.learning.reasonJa})。`);
     if (m.answersDiff.hasYesterday) {
+      // v104.4: 「同じ8つの質問で」と固定で書いていた。定点質問は v71 で49問、v72 で89問に増えており、数が事実と違っていた。
+      //   実際に答えた質問の数(questionCount)を書く。数が分からないときは、数を書かない
+      const qn = Number(m.answersDiff.questionCount);
+      const sameQ = (Number.isFinite(qn) && qn > 0) ? `同じ${qn}問の質問で、` : "同じ質問で、";
       parts.push(m.answersDiff.grew
-        ? `同じ8つの質問で、昨日は言えなかったことを${m.answersDiff.newFactTotal}件言えるようになり、${m.answersDiff.changedFactTotal}件の数値が新しくなりました。`
-        : "同じ8つの質問で、昨日から言えることが増えていません。");
+        ? `${sameQ}昨日は言えなかったことを${m.answersDiff.newFactTotal}件言えるようになり、${m.answersDiff.changedFactTotal}件の数値が新しくなりました。`
+        : `${sameQ}昨日から言えることが増えていません。`);
     } else {
       parts.push("昨日の答えが保存されていないため、今日は「昨日より賢くなったか」を判定できません(明日から判定できます)。");
     }

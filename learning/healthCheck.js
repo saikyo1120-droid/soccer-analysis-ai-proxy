@@ -121,20 +121,31 @@ function diagnoseZeroKnowledge(growthLog) {
     const cls = classifyLearnErrors(otherErrors);
     if (cls.impactCount > 0) {
       const top = cls.groups.filter((g) => g.level === "impact");
+      // v104.4: 内訳を、項目ごとの形(detailGroups)でも返す。
+      //   detailJa は「見出し(件数): 影響 例: 記録 / 記録 / 記録」を空白でつないだ1つの長い文で、記録(英語の技術的な文字列や、
+      //   句点で終わる日本語の文)が途中に入るため、日本語以外の画面では文の切れ目が読み取れず、まるごと日本語のまま残っていた
+      //   (サッカーAPIが無料プランに戻った日に実際に出る文)。画面は detailGroups があれば、見出し・影響・記録を別々の要素で出す。
+      //   detailJa の文は1文字も変えていない(日本語の画面・古い画面は従来どおり)。
+      const tailJa = (cls.harmlessCount || cls.minorCount)
+        ? `なお、残り${cls.harmlessCount + cls.minorCount}件は、正常な処理の記録・提供元がそもそも持っていない項目・予測に影響しない小さな取りこぼしです。`
+        : "";
       causes.push({
         code: ZERO_CAUSE.ERRORS, severity: isZero ? "error" : "warn",
         titleJa: `本日、実際に取得できなかったものが${cls.impactCount}件あります`,
         detailJa: top.map((g) => `${g.titleJa}(${g.items.length}件): ${g.effectJa} 例: ${g.items.slice(0, 3).join(" / ")}`).join(" ")
-          + (cls.harmlessCount || cls.minorCount
-            ? ` なお、残り${cls.harmlessCount + cls.minorCount}件は、正常な処理の記録・提供元がそもそも持っていない項目・予測に影響しない小さな取りこぼしです。`
-            : ""),
+          + (tailJa ? ` ${tailJa}` : ""),
+        detailGroups: top.map((g) => ({ titleJa: g.titleJa, count: g.items.length, effectJa: g.effectJa, examples: g.items.slice(0, 3).map((x) => String(x)) })),
+        detailTailJa: tailJa || null,
       });
     } else if (cls.minorCount > 0) {
+      const minor = cls.groups.filter((g) => g.level === "minor");
       causes.push({
         code: ZERO_CAUSE.ERRORS, severity: "warn",
         titleJa: `本日、小さな取りこぼしが${cls.minorCount}件あります`,
-        detailJa: cls.groups.filter((g) => g.level === "minor")
+        detailJa: minor
           .map((g) => `${g.titleJa}(${g.items.length}件): ${g.effectJa} 例: ${g.items.slice(0, 3).join(" / ")}`).join(" "),
+        detailGroups: minor.map((g) => ({ titleJa: g.titleJa, count: g.items.length, effectJa: g.effectJa, examples: g.items.slice(0, 3).map((x) => String(x)) })),
+        detailTailJa: null,
       });
     }
     // impact も minor も無い場合(正常な処理の記録・仕様上の限界だけ)は、
@@ -182,6 +193,26 @@ function diagnoseZeroVerification(growthLog) {
   const totalResolved = log.totalOwnPredictionsResolvedSoFar || 0;
   if (resolved > 0) {
     return { isZero: false, healthy: true, titleJa: `${resolved}件の試合を検証しました`, detailJa: "" };
+  }
+  // ---- v104.4: 答え合わせを試みたのに結果を取得できなかった日は、「終了した試合が無かった」と言わない ----
+  //   サッカーデータAPIが止まった日(無料プランへ戻った・1日の上限に達した・鍵が無効)は、答え合わせ待ちの試合があっても、
+  //   試合結果を取得できずに検証が0件になる。その記録(resolve_failed:…)が残っているのに、これまでは下の
+  //   「本日終了した対象試合がありませんでした…異常ではありません」を出していた(測っていないことを事実のように書いていた)。
+  //   模擬世界で API を止めた日に実際に出た: 答え合わせの失敗17件・検証0件 →「異常ではありません」。
+  //   失敗の記録があるときは、その件数と理由(予算不足か、取得の失敗か)をそのまま伝える。保留の予想は消えず、次回に取り直す。
+  const errs = Array.isArray(log.errors) ? log.errors : [];
+  const resolveFailed = errs.filter((e) => typeof e === "string" && /^resolve_failed:/.test(e));
+  if (resolveFailed.length > 0) {
+    const byBudget = resolveFailed.filter((e) => /予算/.test(e)).length;
+    const allBudget = byBudget === resolveFailed.length;
+    return {
+      isZero: true, healthy: false, resolveFailedCount: resolveFailed.length, resolveSkippedForBudget: byBudget,
+      titleJa: allBudget
+        ? `1日のAPI予算が足りず、答え合わせ待ちの${resolveFailed.length}件を今日は検証できませんでした`
+        : `試合結果を取得できず、答え合わせ待ちの${resolveFailed.length}件を今日は検証できませんでした`,
+      detailJa: "対象の予想は保留のまま残っており、次回の学習で取り直します(「終了した試合が無かった」という意味ではありません)。"
+        + (logged > 0 ? `なお、本日は新たに${logged}件の予測を記録しています。` : ""),
+    };
   }
   if (logged > 0) {
     return {
@@ -783,9 +814,12 @@ function classifyLearnErrors(list) {
     headlineJa: (list || []).length === 0
       ? null
       : impactCount > 0
+        // v104.4: 小さな取りこぼしだけがあるとき、文が「…3件、」と読点で終わっていた(続きの文が無い組み合わせ)。
+        //   どの組み合わせでも文として閉じるようにする
         ? `本日、実際に取得できなかったものが${impactCount}件あります。`
-          + (minorCount ? `小さな取りこぼしが${minorCount}件、` : "")
-          + (harmlessCount ? `正常な処理の記録などが${harmlessCount}件です。` : (minorCount ? "" : ""))
+          + (minorCount && harmlessCount ? `小さな取りこぼしが${minorCount}件、正常な処理の記録などが${harmlessCount}件です。`
+            : minorCount ? `小さな取りこぼしが${minorCount}件です。`
+            : harmlessCount ? `正常な処理の記録などが${harmlessCount}件です。` : "")
         : minorCount > 0
           ? `本日、小さな取りこぼしが${minorCount}件あります(予測そのものには影響しません)。`
             + (harmlessCount ? `残りの${harmlessCount}件は正常な処理の記録です。` : "")
