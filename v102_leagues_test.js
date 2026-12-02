@@ -498,7 +498,7 @@ const resetActivation = () => hb.setActivatedLeagues([]);
     const html = fs.readFileSync(path.join(S, "index.html"), "utf8");
     // 画面のコード(辞書・型の行を除く)に決め打ちが無い
     const code = html.split("\n").filter((l) => /15大会/.test(l) && !/^\s*(\/\/|\[?"|\[")/.test(l) && !/^\s*\/\//.test(l));
-    assert.deepStrictEqual(code.map((l) => l.trim().slice(0, 90)), ['const learnedLabel = Number.isFinite(Number(ls.learnedCount)) && Number(ls.learnedCount) > 0 ? `学習した大会(${Number(ls.learnedCount)}大会)` : "学習した大会(15大会)";'.slice(0, 90)],
+    assert.deepStrictEqual(code.map((l) => l.trim().slice(0, 90)), ['const learnedLabel = (ls.learnedCount != null && ls.learnedCount !== "" && Number.isFinite(Number(ls.learnedCount))) && Number(ls.learnedCount) > 0 ? `学習した大会(${Number(ls.learnedCount)}大会)` : "学習した大会(15大会)";'.slice(0, 90)], // v104.4: 値が無い(null)を 0 と取り違えない書き方にそろえた
       "画面のコードに 15大会 が残っている(古いサーバー向けの控えの1行だけのはず)");
     assert.ok(!html.includes("予測モデルは15大会"), "「このAIの予測モデルについて」に 15大会 が残っている");
     assert.ok(!html.includes("約200クラブ"), "「約200クラブ」の決め打ちが残っている");

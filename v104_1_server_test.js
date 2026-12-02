@@ -219,10 +219,10 @@ function extractFunction(html, name) {
   await t("K-S2 /api/predictions/today: ランクの境とランク別の実績(当てはめ/前向き)を返す。件数の少ないランクも件数ごと返す", async () => {
     const tiers = today.tiers;
     assert.deepStrictEqual(tiers.thresholds, { sPct: 70, aPct: 60, skipPct: 50 });
-    assert.deepStrictEqual(tiers.ranks.map((x) => [x.rank, x.labelJa]), [["S", "確信"], ["A", "有力"], ["B", "やや優勢"], ["skip", "見送り"]]);
+    assert.deepStrictEqual(tiers.ranks.map((x) => [x.rank, x.labelJa]), [["S", "確信"], ["A", "有力"], ["B", "やや優勢"], ["skip", "自信なし"]]);
     assert.deepStrictEqual(tiers.backtest.last30.map((x) => [x.rank, x.n, x.hitPct]), [["S", 61, 75.4], ["A", 120, 63.3], ["B", 131, 54.2], ["skip", 100, 46]]);
     assert.strictEqual(tiers.backtest.totalLast30, 412); assert.strictEqual(tiers.forward.totalAll, 36);
-    assert.ok(/見送り/.test(tiers.noteJa) && /公式戦/.test(tiers.noteJa));
+    assert.ok(/自信なし/.test(tiers.noteJa) && /公式戦/.test(tiers.noteJa)); // v104.4: 呼び名を「見送り」から「自信なし」に改めた
     // ランクのモデルが無い環境(導入直後)でも壊れない: 既定の境・実績は null
     store.delete(T.MODEL_KEY); V97.clearCache();
     const r2 = JSON.parse((await get("/api/predictions/today")).text);
@@ -278,7 +278,7 @@ function extractFunction(html, name) {
     const onlyS = await discussTools.executeTool("get_today_predictions", { rank: "S" }, deps);
     assert.deepStrictEqual(onlyS.data.predictions.map((p) => p.fixtureId), [502]); assert.strictEqual(onlyS.data.rankFilter, "S"); assert.ok(/ランクS/.test(onlyS.summaryJa));
     const none = await discussTools.executeTool("get_today_predictions", { rank: "skip" }, deps);
-    assert.strictEqual(none.data.count, 0); assert.ok(/見送り/.test(none.data.noteJa) && /rankCounts/.test(none.data.noteJa));
+    assert.strictEqual(none.data.count, 0); assert.ok(/自信なし/.test(none.data.noteJa) && /rankCounts/.test(none.data.noteJa));
     const bad = await discussTools.executeTool("get_today_predictions", { rank: "ZZZ" }, deps);
     assert.strictEqual(bad.data.rankFilter, null); assert.strictEqual(bad.data.count, 3, "不正なランク指定は無視して全件");
     // 道具の定義と指示
@@ -286,7 +286,7 @@ function extractFunction(html, name) {
     const def = defs.find((d) => d.name === "get_today_predictions");
     assert.deepStrictEqual(def.input_schema.properties.rank.enum, ["S", "A", "B", "skip"]);
     const sys = V104.buildDiscussSystemPrompt("ja", "prediction", { tools: true });
-    assert.ok(/自信ランク/.test(sys) && /「見送り」の試合を勧めないでください/.test(sys) && /機械的に照合/.test(sys));
+    assert.ok(/自信ランク/.test(sys) && /「自信なし」の試合を勧めないでください/.test(sys) && /機械的に照合/.test(sys));
   });
   await t("K-S5 会話の道具: 的中率の実測にランクの境と当てはめ/前向きの実績が載る(導入直後から答えられる)", async () => {
     V97.clearCache();
@@ -601,8 +601,8 @@ function extractFunction(html, name) {
     assert.ok(lineB.startsWith("🏅 自信ランク B(やや優勢) ・ このランクの実績: 54.2%(131件中71件的中") && !/予想時の自信/.test(lineB), lineB);
     assert.strictEqual(sandbox.predTierLineHtml(pNone), ""); assert.strictEqual(sandbox.predTierChipHtml(pNone), "");
     assert.strictEqual(sandbox.predTierLineHtml({}), ""); assert.strictEqual(sandbox.predTierLineHtml(null), ""); assert.strictEqual(sandbox.predTierChipHtml({ tier: null }), "");
-    const skip = strip(sandbox.predTierLineHtml({ tier: { rank: "skip", labelJa: "見送り", confPct: 44, stamped: true, record: { basis: "forward", window: "all", n: 30, hits: 13, hitPct: 43.3 } }, confidence: { displayPct: 44 } }));
-    assert.strictEqual(skip, "🏅 自信ランク 見送り ・ 自信が低い試合です(当たる見込みが5割未満) ・ このランクの実績: 43.3%(30件中13件的中 ・ 全期間 ・ 予想時のランクのまま数えた実績)");
+    const skip = strip(sandbox.predTierLineHtml({ tier: { rank: "skip", labelJa: "自信なし", confPct: 44, stamped: true, record: { basis: "forward", window: "all", n: 30, hits: 13, hitPct: 43.3 } }, confidence: { displayPct: 44 } }));
+    assert.strictEqual(skip, "🏅 自信ランク 自信なし ・ 自信が低い試合です(当たる見込みが5割未満) ・ このランクの実績: 43.3%(30件中13件的中 ・ 全期間 ・ 予想時のランクのまま数えた実績)");
     assert.ok(/tier-skip/.test(sandbox.predTierChipHtml({ tier: { rank: "skip" } })));
     const noRec = strip(sandbox.predTierLineHtml({ tier: { rank: "A", labelJa: "有力", confPct: 62, stamped: false, record: null }, confidence: { displayPct: 62 } }));
     assert.strictEqual(noRec, "🏅 自信ランク A(有力) ・ このランクの実績はまだ集計中です");
@@ -612,9 +612,9 @@ function extractFunction(html, name) {
   await t("U2 ランク別の成績(折りたたみ): 境・前向きの実績・当てはめの実測を件数つきで出す。実績が無い導入直後は「次回の学習のあとから」と出す", async () => {
     const h = sandbox.tiersTableHtml(today.tiers);
     const txt = stripCells(h);
-    assert.ok(txt.includes("🏅 自信ランク別の成績") && txt.includes("S: 自信70%以上 / A: 60%以上 / B: 50%以上 / 見送り: 50%未満"), txt.slice(0, 200));
+    assert.ok(txt.includes("🏅 自信ランク別の成績") && txt.includes("S: 自信70%以上 / A: 60%以上 / B: 50%以上 / 自信なし: 50%未満"), txt.slice(0, 200));
     assert.ok(txt.includes("予想時のランクのまま数えた実績(全期間 ・ 36件)") && txt.includes("今の基準を過去の予想に当てはめた実測(直近30日 ・ 412件)"), txt);
-    assert.ok(/S 確信 61 75\.4%/.test(txt) && /見送り 100 46%/.test(txt), txt);
+    assert.ok(/S 確信 61 75\.4%/.test(txt) && /自信なし 100 46%/.test(txt), txt);
     assert.ok(/<details/.test(h) && !/<details[^>]*open/.test(h), "既定は折りたたみ(画面を混ませない)");
     const empty = strip(sandbox.tiersTableHtml({ available: false, thresholds: { sPct: 70, aPct: 60, skipPct: 50 }, ranks: today.tiers.ranks, backtest: null, forward: null }));
     assert.ok(empty.includes("ランク別の実績は、次回の毎日の学習のあとから表示されます。"));
@@ -650,15 +650,17 @@ function extractFunction(html, name) {
     const dictStart = html.indexOf("/* ==== v104.1(2026年11月14日): 確信ピック(K・自信ランク)と数字の裏取り(M)の文言 ==== */");
     const dictPart = html.slice(dictStart, html.indexOf("/* ==== v104(2026年11月12日)", dictStart));
     assert.ok(dictStart > 0 && dictPart.length > 1000);
-    const keys = ["自信ランク", "確信", "有力", "やや優勢", "見送り", "自信が低い試合です(当たる見込みが5割未満)", "このランクの実績", "このランクの実績はまだ集計中です", "直近30日", "全期間", "予想時のランクのまま数えた実績", "今の基準を過去の予想に当てはめた実測", "自信ランク別の成績", "ランク", "ランク別の実績は、次回の毎日の学習のあとから表示されます。", "数字の裏取り", "この回答は取得したデータを使っていないため、数字はAIの一般知識にもとづくものです(最新の値と違う場合があります)"];
+    const keys = ["自信ランク", "確信", "有力", "やや優勢", "自信なし", "自信が低い試合です(当たる見込みが5割未満)", "このランクの実績", "このランクの実績はまだ集計中です", "直近30日", "全期間", "予想時のランクのまま数えた実績", "今の基準を過去の予想に当てはめた実測", "自信ランク別の成績", "ランク", "ランク別の実績は、次回の毎日の学習のあとから表示されます。", "数字の裏取り", "この回答は取得したデータを使っていないため、数字はAIの一般知識にもとづくものです(最新の値と違う場合があります)"];
     for (const k of keys) {
-      const m = dictPart.match(new RegExp(`"${k.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}":\\s*\\[("(?:[^"\\\\]|\\\\.)*"),\\s*("(?:[^"\\\\]|\\\\.)*"),\\s*("(?:[^"\\\\]|\\\\.)*")\\]`));
+      // v104.4: いちばん下のランクの呼び名を「見送り」から「自信なし」に改めた。新しい呼び名の訳は v104.4 の辞書(同じ index.html の中)にある。
+      //   旧い呼び名(保存済みの応答に残る)の訳は、この区画に残してあり、新しい呼び名と同じ訳にそろえてある(下で確かめる)
+      const m = (k === "自信なし" ? html : dictPart).match(new RegExp(`"${k.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}":\\s*\\[("(?:[^"\\\\]|\\\\.)*"),\\s*("(?:[^"\\\\]|\\\\.)*"),\\s*("(?:[^"\\\\]|\\\\.)*")\\]`));
       assert.ok(m, "辞書に無い: " + k);
       for (const v of [m[1], m[3]]) assert.ok(!/[ぁ-んァ-ヶ一-龥]/.test(v), "英語・スペイン語の訳に日本語が残っている: " + k + " → " + v);
       assert.ok(JSON.parse(m[1]).length > 0 && JSON.parse(m[2]).length > 0 && JSON.parse(m[3]).length > 0, "空の訳: " + k);
     }
-    for (const p of ["⦿件中⦿件的中", "予想時の自信 ⦿%", "S: 自信⦿%以上 / A: ⦿%以上 / B: ⦿%以上 / 見送り: ⦿%未満", "照合した数字⦿個は、すべて取得したデータにある数字と一致しました", "照合した数字⦿個のうち⦿個は取得したデータと一致しました。次の数字は、取得したデータに同じ値が見当たりません(AIが計算した値や、AIの推定・一般知識による値の場合があります)", "この回答の数字⦿個は、これまでの回答に出てきた数字の繰り返しです(今回は照合していません)", "ほかに⦿個は、これまでの回答に出てきた数字の繰り返しです(今回は照合していません)"]) {
-      assert.ok(dictPart.includes(`["${p}", "`), "型テンプレートに無い: " + p);
+    for (const p of ["⦿件中⦿件的中", "予想時の自信 ⦿%", "S: 自信⦿%以上 / A: ⦿%以上 / B: ⦿%以上 / 自信なし: ⦿%未満", "照合した数字⦿個は、すべて取得したデータにある数字と一致しました", "照合した数字⦿個のうち⦿個は取得したデータと一致しました。次の数字は、取得したデータに同じ値が見当たりません(AIが計算した値や、AIの推定・一般知識による値の場合があります)", "この回答の数字⦿個は、これまでの回答に出てきた数字の繰り返しです(今回は照合していません)", "ほかに⦿個は、これまでの回答に出てきた数字の繰り返しです(今回は照合していません)"]) {
+      assert.ok((p.includes("自信なし") ? html : dictPart).includes(`["${p}", "`), "型テンプレートに無い: " + p);
     }
     // 型テンプレート(RAWP8)の全行: 差し込み口(⦿)の数だけ $1..$n を各言語が使い、英語・スペイン語の訳に日本語が残っていない
     const rawp8 = dictPart.slice(dictPart.indexOf("var RAWP8 = ["), dictPart.indexOf("for (var rp8"));
@@ -673,6 +675,7 @@ function extractFunction(html, name) {
       for (const tr of [en, es]) assert.ok(!/[ぁ-んァ-ヶ一-龥]/.test(tr), "英語・スペイン語の訳に日本語が残っている: " + tr);
       assert.ok(!/[ぁ-んァ-ヶ]/.test(zh), "中国語の訳にかなが残っている: " + zh);
     }
+    assert.ok(dictPart.includes('"見送り": ["Low confidence", "信心不足", "Poca confianza"]') && html.includes('"自信なし": ["Low confidence", "信心不足", "Poca confianza"]'), "旧い呼び名と新しい呼び名の訳がそろっていない");
     // サーバーが返すランクの名前(labelJa)は、すべて辞書の見出しにある(画面で訳せる)
     for (const r of T.RANKS) assert.ok(keys.includes(T.RANK_LABELS_JA[r]), T.RANK_LABELS_JA[r]);
     const sw = fs.readFileSync(path.join(__dirname, "sw.js"), "utf8");

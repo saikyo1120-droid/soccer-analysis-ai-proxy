@@ -880,6 +880,8 @@ const RATE_LIMIT_PER_MINUTE = Number(process.env.RATE_LIMIT_PER_MINUTE) || 30;
 //   429 になり、カードが「取得できませんでした」に化けていた(重い処理の保護という本来の目的と無関係)。
 //   軽い読み出し専用の枠(既定90回/分・IP別)を設け、重い処理(考察・分析・選手検索等)は従来どおり30回/分。
 const LIGHT_RATE_LIMIT_PER_MINUTE = Number(process.env.LIGHT_RATE_LIMIT_PER_MINUTE) || Math.max(90, RATE_LIMIT_PER_MINUTE * 3); // 既定90(RATE_LIMIT_PER_MINUTE を大きくした環境ではその3倍)
+// v104.4: 中身の決まった静的ファイル(言語パック・sw.js・robots.txt)の枠。/api/ の枠とは別に数える(既定120回/分・IP別)
+const STATIC_RATE_LIMIT_PER_MINUTE = Number(process.env.STATIC_RATE_LIMIT_PER_MINUTE) || 120;
 const LIGHT_API_PATHS = new Set([
   "/api/health", "/api/predictions/today", "/api/accuracy-stats", "/api/reflections", "/api/growth-log",
   "/api/learning/daily-report", "/api/learning/metrics", "/api/learning/health", "/api/learning/progress",
@@ -2664,7 +2666,7 @@ async function handleAccuracyStats() {
         hoursSinceLastResolved: hoursSince(lastResolvedAt),
         pendingDetail,
         stalledReasonJa,
-        noteJa: "この正答率は API-Football が提供する予測の的中率です(自社モデルの実力ではありません)。自社モデルの検証結果は学習ダッシュボードをご覧ください。",
+        noteJa: "この正答率は API-Football が提供する予測の的中率です(自社モデルの実力ではありません)。自社モデルの検証結果は「AIの反省」をご覧ください。", // v104.4: 画面に「学習ダッシュボード」という名前の場所は無かった(実際の見出しは「AIの反省」)
       },
     };
   } catch (e) {
@@ -3293,7 +3295,7 @@ function buildPredictionBasis(record) {
 
 function buildTodayPredictionEntry(fixture, record, calibrationMap, contentModel, tierModel) {
   if (!fixture || !record) return null;
-  // ---- v104.1 K: 自信ランク(S/A/B/見送り)とそのランクの実績 ----
+  // ---- v104.1 K: 自信ランク(S/A/B/自信なし)とそのランクの実績 ----
   //   予想時に刻んだランク(record.tier)をそのまま出す(後出しで変えない)。刻印の無い旧記録は、
   //   今の境と今の補正で導いた参考値(stamped:false)。公式戦・学習済みの大会以外は rank:null と理由。
   const tierView = (() => {
@@ -3482,7 +3484,7 @@ function buildTiersPayload(tierModel) {
     backtest: group(sm.table),
     forward: group(sm.forward),
     minForDisplay: confidenceTiersLib.DEFAULT_OPTS.minForwardForDisplay,
-    noteJa: "ランクは、予想カードに出している自信の数字(AIが予想した勝敗に与えた確率を実測で補正した値)で決めています。対象は公式戦で、AIが学習している大会の試合だけです。「見送り」は予想をやめる印ではなく、自信が低いことを正直に伝える印です。",
+    noteJa: "ランクは、予想カードに出している自信の数字(AIが予想した勝敗に与えた確率を実測で補正した値)で決めています。対象は公式戦で、AIが学習している大会の試合だけです。「自信なし」は予想をやめる印ではなく、自信が低いことを正直に伝える印です。",
   };
 }
 
@@ -7427,7 +7429,7 @@ function discussToolInstructionText(enabled) {
     "・道具の結果に書かれた数字・固有名詞だけを引用し、ok:false や「取得できません」の項目はそのまま正直に伝えてください。",
     "・道具を使う前に長い文章を書かないでください(使うなら先に道具、その後に本文)。",
     // v104.1 K: 自信ランク(確信ピック)の扱い
-    "・予想には自信ランクが付いています(S=確信 / A=有力 / B=やや優勢 / 見送り=自信が低い)。「自信のある試合」「おすすめ」「堅い試合」を聞かれたら、今日の予想を rank:\"S\"(無ければ \"A\")で絞って取得し、ランクとそのランクの実績(rankRecordJa)を添えて答えてください。「見送り」の試合を勧めないでください。ランクが付いていない試合(親善試合・未学習の大会)はその旨を伝えてください。",
+    "・予想には自信ランクが付いています(S=確信 / A=有力 / B=やや優勢 / 自信なし=自信が低い)。「自信のある試合」「おすすめ」「堅い試合」を聞かれたら、今日の予想を rank:\"S\"(無ければ \"A\")で絞って取得し、ランクとそのランクの実績(rankRecordJa)を添えて答えてください。「自信なし」の試合を勧めないでください。ランクが付いていない試合(親善試合・未学習の大会)はその旨を伝えてください。",
     // v104.1 M: 数字の裏取り(回答後に機械的に照合される)
     "・回答の数字(割合・小数・10以上の整数)は、取得したデータにそのままある値だけを書いてください。差や平均を自分で計算した値を書くときは「計算すると」「差は」など計算した値だと分かる言い方を添えてください(回答の後、数字が取得データにあるかを機械的に照合して利用者に示します)。",
   ].join("\n");
@@ -7769,7 +7771,7 @@ function buildDiscussToolDeps(clientIp) {
         const tp = buildTiersPayload(tierModel);
         const brief = (g) => (g ? { last30: (g.last30 || []).map((r) => ({ rank: r.rank, labelJa: r.labelJa, n: r.n, hitPct: r.hitPct })), all: (g.all || []).map((r) => ({ rank: r.rank, labelJa: r.labelJa, n: r.n, hitPct: r.hitPct })) } : null);
         return {
-          thresholdsJa: `S(確信): 自信${tp.thresholds.sPct}%以上 / A(有力): ${tp.thresholds.aPct}%以上 / B(やや優勢): ${tp.thresholds.skipPct}%以上 / 見送り: ${tp.thresholds.skipPct}%未満`,
+          thresholdsJa: `S(確信): 自信${tp.thresholds.sPct}%以上 / A(有力): ${tp.thresholds.aPct}%以上 / B(やや優勢): ${tp.thresholds.skipPct}%以上 / 自信なし: ${tp.thresholds.skipPct}%未満`,
           backtest: brief(tp.backtest), forward: brief(tp.forward),
           noteJa: "backtest=今の境を答え合わせ済みの過去の予想に当てはめた実測 / forward=予想を出した時点のランクのまま数えた実績(v104.1 以降の予想だけ)。対象は公式戦かつ学習済みの大会。",
         };
@@ -11254,7 +11256,7 @@ async function handleHttpRequest(req, res) {
             last30Days: (accuracyTrend && accuracyTrend.last30Days && accuracyTrend.last30Days.matchContent) || null,
             noteJa: "試合内容(合計得点の見込み・2.5点以上・両チーム得点・スコア上位)の予測。勝敗の予想(1X2)は変えず、公開中の勝敗確率と整合するスコア分布(整合版)が λ だけの分布より本当に良いときだけ表示を切り替えます(試合ごとの Brier 差の z 検定・100件以上)。2.5点以上/両チーム得点の確率は v101 と同じ関門つきの温度較正。",
           },
-          // ---- v104.1 K: 確信ピック(自信ランク S/A/B/見送り と、その実績) ----
+          // ---- v104.1 K: 確信ピック(自信ランク S/A/B/自信なし と、その実績) ----
           //   model=いまの境と、今の境を過去に当てはめた実測(backtest)・刻印どおりの実績(forward)、
           //   today=最新の学習での経過(今日ランクを刻んだ件数・境を動かしたか)、
           //   last7Days/last30Days=予想時に刻んだランクのまま採点した実績(刻印のある予想だけ)。
@@ -11263,7 +11265,7 @@ async function handleHttpRequest(req, res) {
             today: g.confidenceTiers ? { fitted: g.confidenceTiers.fitted ?? null, saved: g.confidenceTiers.saved ?? null, stampedToday: g.confidenceTiers.stampedToday || null, decision: g.confidenceTiers.decision || null, reasonJa: g.confidenceTiers.reasonJa || null } : null,
             last7Days: (accuracyTrend && accuracyTrend.last7Days && accuracyTrend.last7Days.markets && accuracyTrend.last7Days.markets.oneX2 && accuracyTrend.last7Days.markets.oneX2.byTier) || null,
             last30Days: (accuracyTrend && accuracyTrend.last30Days && accuracyTrend.last30Days.markets && accuracyTrend.last30Days.markets.oneX2 && accuracyTrend.last30Days.markets.oneX2.byTier) || null,
-            noteJa: "自信=予想カードに出している数字(予想した勝敗の確率を実測で補正した値)。S は自信が境以上・A は60%以上・B は50%以上・見送りは50%未満。S の境だけを毎晩学習します(その境以上の予想の的中率が75%に届く、いちばん低い境。65〜80%の範囲・時系列の検証つき)。勝敗の予想と確率は変えません。対象は公式戦かつ学習済みの大会だけです。",
+            noteJa: "自信=予想カードに出している数字(予想した勝敗の確率を実測で補正した値)。S は自信が境以上・A は60%以上・B は50%以上・自信なしは50%未満。S の境だけを毎晩学習します(その境以上の予想の的中率が75%に届く、いちばん低い境。65〜80%の範囲・時系列の検証つき)。勝敗の予想と確率は変えません。対象は公式戦かつ学習済みの大会だけです。",
           },
           // ---- v104.1 M: 会話の「数字の裏取り」(回答に出た数字が、取得したデータにあるかの照合)の集計 ----
           answerGrounding: groundingStats || null,
@@ -11503,9 +11505,17 @@ async function handleHttpRequest(req, res) {
     || /^\/i18n\.(en|zh|es)\.json$/.test(pathname))) {
     // /api/ と同じ1分あたりのレート制限を共有する(IDを走査してUpstash読み出しを
     // 浪費させる攻撃をキャッシュ+制限の二段で抑える)
+    // ---- v104.4: 言語パック・sw.js・robots.txt は、専用の緩い枠で数える ----
+    //   この3つは中身の決まった静的ファイルで、保存先も外部APIも読まない。ところが従来は /api/ の「重い処理」と
+    //   同じ枠(1IP=1分30回)で数えていたため、選手カードや分析を続けて開いた直後(重い枠を使い切った状態)に
+    //   言語を切り替えると、言語パックが 429 で届かず、パックにしか訳の無い文(用語集・舞台裏の説明など)が
+    //   日本語のまま残っていた(実ブラウザで再現: 重い枠を使い切った直後の中国語の画面に、かなが272文字残る)。
+    //   言語パックと sw.js の取得が、利用者の /api/ の枠を1回ずつ減らしてもいた。
+    //   保存先を読む /match/<id>・/sitemap.xml・/growth は、従来どおり共有の枠で守る。
     const seoIp = clientKeyFromRequest(req);
-    if (rateLimited(seoIp)) {
-      res.writeHead(429, { "Content-Type": "text/plain; charset=utf-8" });
+    const isStaticAsset = pathname === "/sw.js" || pathname === "/robots.txt" || /^\/i18n\.(en|zh|es)\.json$/.test(pathname);
+    if (isStaticAsset ? rateLimited(`static|${seoIp}`, STATIC_RATE_LIMIT_PER_MINUTE) : rateLimited(seoIp)) {
+      res.writeHead(429, { "Content-Type": "text/plain; charset=utf-8", "Retry-After": "30" });
       res.end("Too many requests");
       return;
     }
@@ -11556,13 +11566,15 @@ async function handleHttpRequest(req, res) {
       }
       const seoMatch = seoPages.MATCH_PATH_RE.exec(pathname);
       const fixtureIdStr = seoMatch[1];
+      // v104.4: 試合ページを4言語で出す(?lang=en|zh|es。指定なし・ja・知らない値は日本語)。言語ごとに別のキャッシュにする
+      const pageLang = seoPages.normLang(parsed.searchParams.get("lang"));
       // originもキーに含める(将来の独自ドメイン併用時に、別ホストのcanonicalを混ぜない)
-      const pageKey = cacheKeyOf("seo-page", [fixtureIdStr, seoOrigin]);
+      const pageKey = cacheKeyOf("seo-page", [fixtureIdStr, seoOrigin, pageLang]);
       let page = cacheGet(pageKey);
       if (page === undefined) {
         page = UPSTASH_ENABLED
-          ? await seoPages.renderMatchPage({ upstashGetJSON, upstashCmd }, fixtureIdStr, seoOrigin)
-          : { status: 404, html: seoPages.renderNotFoundHtml(fixtureIdStr, seoOrigin) };
+          ? await seoPages.renderMatchPage({ upstashGetJSON, upstashCmd }, fixtureIdStr, seoOrigin, pageLang)
+          : { status: 404, html: seoPages.renderNotFoundHtml(fixtureIdStr, seoOrigin, pageLang) };
         // v97: 読めなかった(503)結果は10分キャッシュしない(60秒だけ)。検索エンジンにも保存させない。
         cacheSet(pageKey, page, page.readFailed ? 60 * 1000 : 10 * 60 * 1000);
       }

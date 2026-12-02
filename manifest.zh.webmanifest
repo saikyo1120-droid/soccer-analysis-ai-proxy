@@ -1,0 +1,15 @@
+{
+  "name": "足球分析AI",
+  "short_name": "足球AI",
+  "description": "AI每天预测比赛,并公开核对结果、不隐瞒失误的足球分析应用",
+  "lang": "zh-CN",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#f1f0ec",
+  "theme_color": "#143f7d",
+  "icons": [
+    { "src": "/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any maskable" },
+    { "src": "/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any maskable" }
+  ]
+}

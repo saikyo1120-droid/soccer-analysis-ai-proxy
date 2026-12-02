@@ -292,7 +292,8 @@ function seedClubs(m, n) {
     assert.ok(html.includes('"ホームチームの勝利": [') && html.includes('"アウェイチームの勝利": ['), "実際の結果ラベルの辞書行が無い");
     assert.ok(html.includes("よく外す理由(同じ期間の集計): ") && html.includes('"よく外す理由(同じ期間の集計):": ['), "「累計」ラベルの訂正が無い");
     assert.ok(!html.includes("よく外す理由(累計): </span>"), "「累計」ラベルが残っている");
-    assert.ok(html.includes("return firstMatchOut !== null ? firstMatchOut : innerOut;"), "「・」剥がしの半端な訳を最後の手段に回す修正が無い");
+    // v104.4: 半端な訳を返す所は「半端な訳だった」と控えを取る形になった(最後の手段であることは同じ)
+    assert.ok(html.includes("return firstMatchOut !== null ? firstMatchOut : innerOut;") || (html.includes("var halfOut = firstMatchOut !== null ? firstMatchOut : innerOut;") && html.includes("return halfOut;")), "「・」剥がしの半端な訳を最後の手段に回す修正が無い");
     const chk = fs.readFileSync(I18N_CHECK, "utf8");
     assert.ok(chk.includes("async function scanAllTabsLeaks(page, lang)") && (chk.match(/scanAllTabsLeaks\(page, lang\)/g) || []).length >= 3,
       "翻訳検査がタブごとに走査していない(最後のタブしか見ない盲点が戻っている)");

@@ -283,7 +283,7 @@ function deliberationStrings() {
       assert.strictEqual(bad.length, 0, `${l}: 日本語が残った節 ${bad.length} 件: ` + bad.slice(0, 5).join(" ｜ "));
       const text = nodes.join("").replace(/\s+/g, " ");
       if (l === "en") {
-        assert.ok(text.startsWith("🧰 Data the AI checked: Today's AI predictions: 2 / Today's AI predictions: 1 (rank S) / Today's AI predictions: 1 (rank Pass) / Today's AI predictions: 1 (rank A, next matches) / Today's AI predictions: 1 (next matches) / Prediction details: fixture 1 / Club status: Arsenal (2 facts) / Head-to-head analysis: Arsenal vs Chelsea / Player's season stats: B. Saka / Missed predictions: 1 (of 1 in the window) / Measured accuracy / Today's AI predictions: could not be retrieved / Prediction details: could not be retrieved / Club status: could not be retrieved / Head-to-head analysis: could not be retrieved / Player's season stats: could not be retrieved / Review of missed predictions: could not be retrieved / Measured accuracy: could not be retrieved"), text);
+        assert.ok(text.startsWith("🧰 Data the AI checked: Today's AI predictions: 2 / Today's AI predictions: 1 (rank S) / Today's AI predictions: 1 (rank Low confidence) / Today's AI predictions: 1 (rank A, next matches) / Today's AI predictions: 1 (next matches) / Prediction details: fixture 1 / Club status: Arsenal (2 facts) / Head-to-head analysis: Arsenal vs Chelsea / Player's season stats: B. Saka / Missed predictions: 1 (of 1 in the window) / Measured accuracy / Today's AI predictions: could not be retrieved / Prediction details: could not be retrieved / Club status: could not be retrieved / Head-to-head analysis: could not be retrieved / Player's season stats: could not be retrieved / Review of missed predictions: could not be retrieved / Measured accuracy: could not be retrieved"), text);
         assert.ok(text.endsWith("(reached the lookup limit, so answered with the information so far)"), text.slice(-120));
       }
     }
@@ -385,12 +385,12 @@ function deliberationStrings() {
     assert.strictEqual(engines.en.window.t("🔍 根拠の利用: 候補5件のうち"), "🔍 Evidence usage: of 5 candidates,");
     assert.strictEqual(engines.en.window.t("を回答に使いました(40%)"), " were used in the answer (40%)");
     // 言語選択の画面の注記: 会話の詳細に引用される保存済みの知識が日本語のまま残る場合があることを、3言語で正直に書いている
-    assert.ok(/stored knowledge quoted in the AI chat's details/.test(HTML) && /AI问答详情中引用的已存知识/.test(HTML) && /conocimiento guardado que se cita en los detalles del chat de IA/.test(HTML)
-      // v104.1(総点検): 実データを入れると残る範囲(一部のクラブ名・選手名、毎日の自己点検の質問と答え、学習の記録と反省)も書いてあること。
-      //   「すべてあなたの言語で」という言い過ぎの文面は残っていないこと。
-      && /some club and player names, the daily self-check questions and answers, learning logs and reflections/.test(HTML)
-      && /部分俱乐部名和球员名、每日自检的问题与回答、学习日志与反思/.test(HTML)
-      && /algunos nombres de clubes y jugadores, las preguntas y respuestas diarias de autocomprobación/.test(HTML)
+    // v104.4: 訳を足して、日本語が残る所は「AIが日本語で書いて保存した文」「古い記録と技術的な記録の行」「ホーム画面のアプリ名」だけになった。
+    //   注記は、残るものだけを3言語で正直に書いている(v104.1 の注記にあった「一部のクラブ名・選手名、毎日の自己点検の質問と答え、学習の記録と反省」は、訳せるようになったので外した)。
+    //   「すべてあなたの言語で」という言い過ぎの文面は残っていないこと。
+    assert.ok(/text the AI itself wrote and saved in Japanese/.test(HTML) && /AI自己用日语写下并保存的文字/.test(HTML) && /los textos que la propia IA escribió y guardó en japonés/.test(HTML)
+      && /some older saved records and raw technical log lines/.test(HTML) && /部分较早保存的记录和原始技术日志/.test(HTML) && /algunos registros antiguos guardados y líneas técnicas sin procesar/.test(HTML)
+      && /the app name on your home screen if you added it before choosing this language/.test(HTML)
       && !/Fully available in your language/.test(HTML));
   });
 
@@ -513,9 +513,9 @@ function deliberationStrings() {
   await t("N7 崩れた訳を出さない: 「⦿年⦿月」「⦿歳」「⦿勝ち」のような短い型が、文や項目の並びの端だけに当たって語順を崩さない", () => {
     const E = EN2.en.window;
     // 直す前: 「8/完全移籍(移籍金あり) ・ トッテナム・ホットスパーより ・ 2023」
-    assert.strictEqual(E.t("完全移籍(移籍金あり) ・ トッテナム・ホットスパーより ・ 2023年8月"), "Permanent transfer (fee paid) ・ from Tottenham Hotspur ・ 8/2023");
-    assert.strictEqual(E.t("完全移籍(移籍金あり) ・ レアル・ソシエダ経由レアル・マドリードより ・ 2021年8月"), "Permanent transfer (fee paid) ・ from Real Madrid via Real Sociedad ・ 8/2021");
-    assert.strictEqual(E.t("RBライプツィヒ(下部組織)より ・ 2015年"), "from RB Leipzig (academy) ・ 2015");
+    assert.strictEqual(E.t("完全移籍(移籍金あり) ・ トッテナム・ホットスパーより ・ 2023年8月"), "Permanent transfer (fee paid) · from Tottenham Hotspur · 8/2023"); // v104.4: 区切りの中黒は、英語の画面では「·」
+    assert.strictEqual(E.t("完全移籍(移籍金あり) ・ レアル・ソシエダ経由レアル・マドリードより ・ 2021年8月"), "Permanent transfer (fee paid) · from Real Madrid via Real Sociedad · 8/2021");
+    assert.strictEqual(E.t("RBライプツィヒ(下部組織)より ・ 2015年"), "from RB Leipzig (academy) · 2015");
     // 直す前: 「avg rating age 7.64・川崎フロンターレ・21」(入れ子の半端な訳を完訳として確定していた)
     assert.strictEqual(E.t("平均評価 7.64・川崎フロンターレ・21歳"), "avg rating 7.64, Kawasaki Frontale, age 21");
     assert.strictEqual(E.t(": ゴール 11・ヴィッセル神戸・19歳"), ": Goals 11, Vissel Kobe, age 19");
@@ -611,8 +611,9 @@ function deliberationStrings() {
     assert.ok(/var SKIP_PARENT = \{ SCRIPT: 1, STYLE: 1, NOSCRIPT: 1, TEMPLATE: 1, TEXTAREA: 1 \};/.test(HTML));
     // 実際に動かす: 親が SCRIPT の節は書き換えず、親が P の節は訳す
     // 実際に動かす: 関数を取り出し、親が SCRIPT / STYLE / TEXTAREA の節は書き換えず、親が P の節は訳すことを確かめる
-    const run = new Function("tr", "seen", "SKIP_PARENT", `${fn}; return translateTextNode;`);
-    const tnode = run((s0) => (s0 === "閉じる" ? "Close" : null), null, { SCRIPT: 1, STYLE: 1, NOSCRIPT: 1, TEMPLATE: 1, TEXTAREA: 1 });
+    // v104.4: translateTextNode は、改行入りの文の読み直し・半端な訳の見送り・文の頭の大文字・約物の直し も受け持つようになった(その部品も渡す)
+    const run = new Function("tr", "seen", "SKIP_PARENT", "notDone", "LINE_BREAK_RE", "packSettled", "capSentence", "punctNeeded", "localPunct", "WROTE", "packFinal", `${fn}; return translateTextNode;`);
+    const tnode = run((s0) => (s0 === "閉じる" ? "Close" : null), null, { SCRIPT: 1, STYLE: 1, NOSCRIPT: 1, TEMPLATE: 1, TEXTAREA: 1 }, () => false, /[\n\r\u2028\u2029]/, true, (src, out) => out, () => false, (x) => x, null, () => true);
     const mk = (parentName) => ({ nodeType: 3, nodeValue: " 閉じる ", parentNode: { nodeType: 1, nodeName: parentName } });
     for (const tag of ["SCRIPT", "STYLE", "NOSCRIPT", "TEMPLATE", "TEXTAREA"]) { const n = mk(tag); tnode(n); assert.strictEqual(n.nodeValue, " 閉じる ", tag + " の中身を書き換えた"); }
     const pNode = mk("P"); tnode(pNode); assert.strictEqual(pNode.nodeValue, " Close ");
@@ -658,7 +659,9 @@ function deliberationStrings() {
     fullAll("バイエルン・ミュンヘンには現在34人の選手が登録されており、AI総合評価の平均は77.7/100です。中心選手はハリー・ケイン、ヨシュア・キミッヒ、ジャマル・ムシアラで、特にハリー・ケイン(評価90.0)がチームの核と分析されています。登録選手の能力値からAIが推定する最適戦術は「ポゼッションサッカー」です。平均スピードの高さが、この戦術評価の主因になっています。");
     fullAll("解放条項を行使しての完全移籍 ・ ボルシア・ドルトムントより ・ 2022年7月");
     // 読点を含むふつうの文は、割って訳したことにしない(原文のまま)
-    for (const src of ["予想はホームチームの勝利でしたが、実際は引き分けでした。", "守備、攻撃、戦術のすべてで上回りました"]) assert.strictEqual(E.t(src), src);
+    //   (v104.4: 「予想はホームチームの勝利でしたが、実際は引き分けでした。」は、振り返りの文として訳を足したので、例を訳の無い文に替えた)
+    for (const src of ["今日は晴れでしたが、試合は延期になりました。", "守備、攻撃、戦術のすべてで上回りました"]) assert.strictEqual(E.t(src), src);
+    assert.strictEqual(E.t("予想はホームチームの勝利でしたが、実際は引き分けでした。"), "The prediction was a home win, but the actual result was a draw.");
   });
 
   await t("N14 速さ: 新しい処理(まとまり・並び・記号の端・入れ子5段)を足しても、訳せない長文で時間が掛からない", () => {

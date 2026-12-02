@@ -517,7 +517,7 @@
   .dialogue-reflect { font-size: 12.5px; color: var(--text-primary); font-weight: 600; margin-bottom: 6px; }
   .dialogue-perspective { font-size: 12px; color: var(--text-secondary); font-style: italic; margin-bottom: 8px; }
   .followup-chip-row { display: flex; flex-wrap: wrap; gap: 6px; }
-  /* v104.1 K: 自信ランクの小さな印(S=確信 / A=有力 / B=やや優勢 / 見送り) */
+  /* v104.1 K: 自信ランクの小さな印(S=確信 / A=有力 / B=やや優勢 / 自信なし) */
   .tier-chip { display: inline-block; font-size: 11px; font-weight: 700; font-style: normal; line-height: 1.5; padding: 0 7px; border-radius: 999px; border: 1px solid var(--series-2); color: var(--series-2); vertical-align: 1px; margin-left: 6px; white-space: nowrap; }
   .tier-chip.tier-s { background: var(--series-2); color: #fff; }
   .tier-chip.tier-b { border-color: var(--text-muted); color: var(--text-muted); }
@@ -837,6 +837,17 @@
   .vz-kf > b { display: block; font-size: 28px; font-weight: 700; line-height: 1.16; letter-spacing: -0.02em; overflow-wrap: anywhere; } .vz-kf > b small { font-size: 12.5px; font-weight: 600; letter-spacing: 0; color: var(--text-secondary); margin-left: 2px; }
   .vz-kf > em { display: block; font-style: normal; font-size: 11px; color: var(--text-muted); line-height: 1.4; margin-top: 1px; } .vz-kf .vz-pill { margin-top: 5px; }
   .vz-kpi.vz-sm .vz-kf > b { font-size: 22px; }
+  /* v104.4: とてもせまい画面(幅 359px 以下)で、訳した文字が長くなったときの崩れを防ぐ */
+  .vz-pill { -webkit-hyphens: manual; hyphens: manual; }
+  @media (max-width: 359px) {
+    /* 英語・スペイン語は、語を折るときに音節の切れ目でハイフンを入れる */
+    html[lang="en"] body, html[lang="es"] body { -webkit-hyphens: auto; hyphens: auto; }
+    /* 3つ並びの数字: 見出しの語が途中で折れないように、左右の余白を詰める */
+    .vz-kf { padding: 0 8px; } .vz-kf:first-child { padding-left: 2px; }
+    /* スペイン語の札(「13 % superior」)は長いので、小さめの字にして、入りきらないときは札の中で折り返す(となりの札・画面の外へはみ出さない) */
+    html[lang="es"] .vz-rl .vz-pill, html[lang="es"] .vz-kf .vz-pill { white-space: normal; max-width: 100%; border-radius: 11px; text-align: left; font-size: 10px; padding: 3px 6px; }
+    html[lang="es"] .vz-rl .vz-pill .vz-ic, html[lang="es"] .vz-kf .vz-pill .vz-ic { display: none; }
+  }
   .vz-strip { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); background: var(--surface-2); border-radius: 12px; padding: 9px 4px; margin-top: 12px; }
   .vz-strip > div { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: center; gap: 2px 6px; padding: 0 4px; min-width: 0; } .vz-strip > div + div { box-shadow: inset 1px 0 0 var(--hair); }
   .vz-strip span { font-size: 11px; color: var(--text-secondary); } .vz-strip b { font-size: 15px; } .vz-strip small { font-size: 11px; font-weight: 500; color: var(--text-secondary); margin-left: 1px; }
@@ -1217,6 +1228,15 @@
   #langHonestNote { margin: 0 0 14px !important; padding: 10px 13px !important; border: none !important; border-radius: 14px !important; background: var(--surface-1); box-shadow: var(--shadow-card); font-size: 12px !important; line-height: 1.6; color: var(--text-secondary); opacity: 1 !important; }
   .rank-band .rank-cap { min-width: 0; white-space: normal; overflow-wrap: break-word; }
   .rank-band .rank-label { overflow-wrap: break-word; word-break: normal; }
+  /* v104.4: 英語・スペイン語は、見出しとして出す言葉(ランクの呼び名・対決のボタン)の頭の1字を大文字にする */
+  html[lang="en"] .rank-band .rank-label::first-letter, html[lang="es"] .rank-band .rank-label::first-letter,
+  html[lang="en"] .duel-pick-btn::first-letter, html[lang="es"] .duel-pick-btn::first-letter { text-transform: uppercase; }
+  @media (max-width: 520px) {
+    /* v104.4: 英語・スペイン語は言葉が長いので、スマホの幅では、ランクの名前を札と自信の数字の下の行に出す(「confide / nce」と語の途中で折れていた) */
+    html[lang="en"] .rank-band, html[lang="es"] .rank-band { grid-template-areas: "letter cap conf" "label label label" "why why why"; }
+    html[lang="en"] .rank-band .rank-cap, html[lang="es"] .rank-band .rank-cap { align-self: center; }
+    html[lang="en"] .rank-band .rank-label, html[lang="es"] .rank-band .rank-label { margin-top: 8px; }
+  }
   @media (max-width: 380px) {
     /* 幅の狭い画面: ランクの名前(「自信が低い試合」など)は、札と自信の数字の下に1行で出す(横に並べると単語の途中で折れていた) */
     .rank-band, .rank-band.rank-s, .rank-band.rank-a { grid-template-areas: "letter cap conf" "label label label" "why why why"; }
@@ -1275,10 +1295,23 @@
   function readLang() {
     try { var v = localStorage.getItem("appLang"); return LANGS.indexOf(v) >= 0 ? v : null; } catch (e) { return null; }
   }
-  var appLang = readLang() || "ja";
+  // v104.4: URL の言語(/?lang=es)。試合ページ(/match/<id>?lang=es など)の「アプリを開く」と、選んだ言語を保存できない環境での切り替えが、
+  //   この形で来る。保存してある選択が無い人にだけ、その言語で開く(保存はしない=この URL で開いている間だけ。保存してある選択があれば、そちらが優先)。
+  //   日本語(?lang=ja)・知らない値は、指定なしと同じ。
+  function urlLang() {
+    try {
+      var mU = /[?&]lang=([a-z]{2})(?:&|$)/.exec(String(location.search || ""));
+      return (mU && mU[1] !== "ja" && LANGS.indexOf(mU[1]) >= 0) ? mU[1] : null;
+    } catch (e) { return null; }
+  }
+  var appLangFromUrl = readLang() === null ? urlLang() : null;
+  var appLang = readLang() || appLangFromUrl || "ja";
   try { window.appLang = appLang; window.appLangIsSet = (readLang() !== null); } catch (e) {}
   // v83: 「翻訳しきれず日本語が残ったか」の判定(中文は漢字を共有するため仮名のみ)
   var JA_LEFT_RE = appLang === "zh" ? /[ぁ-んァ-ヶ]/ : /[ぁ-んァ-ヶ一-龥]/;
+  // v104.4: 訳さなかった値(原文のまま通す値)に日本語が入っているか。言語によらず、かな+漢字で見る
+  //   (中国語で、訳していない漢字だけの日本語(「共通点」「得点力」)を「訳し済み」と数えていた)
+  var RAW_JA_RE = /[ぁ-んァ-ヶ一-龥]/;
 
   // ---- 対訳辞書(完全一致)。値は [英語, 中文(简体), Español] ----
   var X = {};
@@ -1290,7 +1323,112 @@
   // ---- 型テンプレート(変数入り)。[正規表現, 英語, 中文, Español]($1〜$9で参照) ----
   var P = [];
 
+  // ---- v104.4: 訳した結果を覚えておく(同じ文字列を何度も訳し直さない) ----
+  //   組み立ての形を部品ごとに訳すようになり、1つの文の中で同じ部品を何度も訳すため。
+  //   ・訳しきれた結果は、どの深さから聞かれても同じなので、そのまま使う
+  //   ・訳せなかった結果・半端な訳は、「それより浅い所(= まだ入れ子の余裕がある所)」から聞かれたら、もう一度試す
+  //   ・名前の対応表は本体のスクリプトで定義される。それが読み込まれる前(起動の途中)は覚えない
+  /** 型を「固定部分の長いもの」から順に並べ直す(同じ長さは、登録した順のまま)。辞書の読み込みのあと・言語パックを取り込んだあとに呼ぶ */
+  function sortPatterns() {
+    for (var si = 0; si < P.length; si++) { if (typeof P[si].ord !== "number") P[si].ord = si; }
+    P.sort(function (a, b) { return ((b[0] && b[0].litLen) || 0) - ((a[0] && a[0].litLen) || 0) || (a.ord - b.ord); });
+  }
+  var MEMO = (typeof Map === "function") ? new Map() : null;
+  var memoOn = false;
+  // v104.4: 半端な訳で確定した文字列の記録(原文 → その半端な訳)。部品として使う側が notDone() で確かめる
+  var HALF = (typeof Map === "function") ? new Map() : null;
+  // v104.4: 中国語で、この仕組みが出した訳(かな無し・60字以内)の控え。画面のプログラムが先に訳して日本語の文に差し込んだ言葉
+  //   (プレースタイルの名前など)を、未訳の漢字語と区別するために使う(rawLeft)
+  var OUTSET = (typeof Set === "function") ? new Set() : null;
+  function noteOut(orig, o) {
+    if (OUTSET === null || appLang !== "zh" || typeof o !== "string" || !o || o.length > 200 || o === orig || JA_LEFT_RE.test(o)) return;
+    if (HALF !== null && HALF.get(orig) === o) return;
+    if (OUTSET.size > 20000) OUTSET.clear();
+    OUTSET.add(o);
+    // 画面に出すときの約物に直した形(localPunct と同じ直し方)も控える
+    if (o.indexOf("\u30fb") !== -1 || o.indexOf("\u301c") !== -1) OUTSET.add(o.replace(/\u30fb/g, "\u00b7").replace(/\u301c/g, "\uff5e"));
+  }
+  /** 訳せなかった値に、日本語が残っているか。中国語では、漢字だけの値が「この仕組みが前に出した訳そのもの」なら、訳し済みと数える */
+  function rawLeft(v) {
+    var t = String(v);
+    if (!RAW_JA_RE.test(t)) return false;
+    if (appLang === "zh" && !JA_LEFT_RE.test(t)) {
+      if (OUTSET !== null && OUTSET.has(t.trim())) return false;
+      if (zhWritten(t)) return false; // v104.4: 中国語で書かれた値(回答AIの本文・利用者が打ち込んだ文字)
+    }
+    return true;
+  }
+  // v104.4: 漢字の表(日本の漢字 / 簡体字)。中国語の画面で初めて必要になったときに、ブラウザの文字コードの変換表から作る
+  var HAN_SETS = null; // { jp: Set, zh: Set }。作れなかったときは false(= これまでどおりの判定)
+  function hanSets() {
+    if (HAN_SETS !== null) return HAN_SETS;
+    HAN_SETS = false;
+    try {
+      if (typeof TextDecoder !== "function" || typeof Set !== "function" || typeof Uint8Array !== "function") return HAN_SETS;
+      var build = function (label, hiFrom, hiTo) {
+        var dec = new TextDecoder(label), set = new Set(), buf = new Uint8Array(2);
+        for (var hi = hiFrom; hi <= hiTo; hi++) {
+          for (var lo = 0xa1; lo <= 0xfe; lo++) {
+            buf[0] = hi; buf[1] = lo;
+            var ch = dec.decode(buf);
+            if (ch.length === 1 && ch !== "\ufffd") set.add(ch);
+          }
+        }
+        return set;
+      };
+      var jp = build("euc-jp", 0xb0, 0xf4), zh = build("gbk", 0xb0, 0xf7);
+      if (jp.size > 5000 && zh.size > 5000) HAN_SETS = { jp: jp, zh: zh };
+    } catch (eHs) { HAN_SETS = false; }
+    return HAN_SETS;
+  }
+  /** かなの無い文字列が「中国語で書かれている」か: 簡体字にしか無い字を含み、日本の字体を1字も含まない */
+  function zhWritten(t) {
+    var sets = hanSets();
+    if (!sets) return false;
+    var simpOnly = 0;
+    for (var zi = 0; zi < t.length; zi++) {
+      var c = t.charAt(zi);
+      if (c < "\u4e00" || c > "\u9fa5") continue;
+      var inJ = sets.jp.has(c), inZ = sets.zh.has(c);
+      if (inJ && !inZ) return false;
+      if (inZ && !inJ) simpOnly++;
+    }
+    return simpOnly > 0;
+  }
+  /** v104.4: 中国語の画面で、「この仕組みが前に出した訳そのもの」か(2度訳しの防止)。
+   *   画面のプログラムが先に訳して(window.t)別の要素に入れた言葉は、もう一度ここを通る。もう一度訳すと、日本語の短い型
+   *   (「⦿分」= 分钟・「⦿点」= 球)が、中国語の「评分」「观点」に当たって「评分钟」「观球」になる。
+   *   1字だけのものは対象外(日本語の「分」と、「点」の訳の「分」が同じ字になるため)。
+   *   簡体字で書かれた文かどうか(zhWritten)では決めない: 「📈 今後: <中国語の本文>」のように、日本語の見出しが
+   *   中国語と同じ字だけでできていることがあり、見出しごと「訳し済み」にしてしまうため。そちらは、数え方の型の側で守る(tr の中) */
+  function zhAlready(s) {
+    if (appLang !== "zh" || typeof s !== "string" || s.length < 2 || JA_LEFT_RE.test(s)) return false;
+    return OUTSET !== null && OUTSET.has(s);
+  }
+  function memoReset() { if (MEMO) MEMO.clear(); if (HALF) HALF.clear(); }
+  /** 部品の訳が「訳しきれていない」か(日本語の文字が残っている、または半端な訳で確定したもの) */
+  function notDone(orig, out) {
+    if (JA_LEFT_RE.test(out)) return true;
+    return HALF !== null && HALF.get(orig) === out;
+  }
   function tr(s, depth, noSeg) {
+    if (appLang === "ja") return null;
+    // v104.4: すでに中国語の文は訳さない(2度訳しの防止)。「訳は、その文そのもの」と答える
+    //   (null = 訳が無い、と答えると、見出しつきの文「📈 今後: <中国語の本文>」で、本文が訳せなかった扱いになり、見出しまで日本語のまま残る)
+    if (appLang === "zh" && zhAlready(s)) return s;
+    if (!MEMO || !memoOn || typeof s !== "string") { var o0 = trCore(s, depth, noSeg); noteOut(s, o0); return o0; }
+    var dM = depth || 0, keyM = noSeg === 2 ? "\u0002" + s : noSeg ? "\u0001" + s : s;
+    var hit = MEMO.get(keyM);
+    // v104.4: 訳しきれた結果は、どの深さから聞かれても同じなので、そのまま使う。訳せなかった結果・半端な訳(h)は、
+    //   入れ子の余裕が足りなかっただけかもしれないので、それより浅い所から聞かれたら、もう一度試す
+    if (hit !== undefined && ((hit.v !== null && hit.h !== true) || dM >= hit.d)) return hit.v;
+    var outM = trCore(s, dM, noSeg);
+    noteOut(s, outM);
+    if (MEMO.size > 30000) MEMO.clear();
+    MEMO.set(keyM, { v: outM, d: dM, h: outM !== null && HALF !== null && HALF.get(s) === outM });
+    return outM;
+  }
+  function trCore(s, depth, noSeg) {
     if (appLang === "ja") return null;
     var d0 = depth || 0;
     var i = ORDER[appLang];
@@ -1306,16 +1444,18 @@
     if (ym) return appLang === "zh" ? s : ym[1];
     // v104.1(総点検・第2回): 入れ子の上限を 3 → 5 に。絵文字を剥がす → 文のまとまりに区切る → 型に当てる → スロットの
     //   絵文字を剥がす、と重なると3段では足りず、選手比較の文などが訳せなかった(型の事前判定があるので速さは変わらない)。
-    if (d0 >= 5) return null;
+    // v104.4: 5 → 8(組み立ての形を部品ごとに訳すぶん、段が増える。覚えておく仕組みがあるので遅くならない)
+    if (d0 >= 8) return null;
     // 箇条書きの「・」は先に剥がして中身を翻訳する(質問チップなど)
     // v92(2026年9月18日): 中身の訳に日本語が残る(汎用型「⦿件」が半端に一致した等)ときは
     //   ここで確定せず、全文の型(例:「・ほかに親善試合など参考扱いが⦿件」)を先に探す。
     //   どの型でも完訳できないときだけ、従来どおり半端な訳を最後の手段として使う。
     var innerOut = null;
     if (s.charAt(0) === "\u30fb") {
-      var inner = tr(s.slice(1).trim(), d0 + 1);
+      var innerSrc = s.slice(1).trim();
+      var inner = tr(innerSrc, d0 + 1);
       if (inner !== null) {
-        if (!JA_LEFT_RE.test(inner)) return "\u30fb" + inner;
+        if (!notDone(innerSrc, inner)) return "\u30fb" + inner;
         innerOut = "\u30fb" + inner;
       }
     }
@@ -1328,23 +1468,64 @@
     for (var k = 0; k < P.length; k++) {
       var m = P[k][0].exec(s);
       if (m && P[k][0].shortLit === true && !slotsAtomic(m)) m = null; // 短い型は「ひとかたまりの値」にだけ当てる
+      // v104.4: 数え方の型(⦿点・⦿分 など)は、言葉には当てない。値に日本語が入るときは、数字で終わる値だけ(「前半45」「年齢:24」)
+      if (m && P[k][0].counter === true && m[1] && RAW_JA_RE.test(m[1]) && !/[0-9\uff10-\uff19]\s*$/.test(m[1])) m = null;
+      // 中国語の画面: 簡体字で書かれた値(回答AIの答え・訳し終わった文)には、数字で終わっていても当てない(「积42分」は 42分钟 ではない)
+      if (m && P[k][0].counter === true && appLang === "zh" && m[1] && !JA_LEFT_RE.test(m[1]) && zhWritten(m[1])) m = null;
+      if (m && P[k][0].edgeLit === true && !valueAtomic(m[1])) m = null; // v104.4: 値で始まる短めの型は、最初の値が並びのときは当てない
+      if (m && P[k][0].startSlot === true && m[1] && LEAD_DECO_RE.test(m[1]) && m[1].replace(LEAD_DECO_ALL_RE, "") !== "") m = null; // v104.4: 飾り+文字で始まる値には当てない(先に飾りを剥がす)
+      if (m && P[k][0].startSlot === true && m[1] && !leadValueOk(m[1])) m = null; // v104.4: 札・括弧つき、見出しつきの値には当てない
+      if (m && P[k][0].endLit === true && !valueAtomic(m[m.length - 1])) m = null; // v104.4: 値で終わる短い型は、最後の値が並びのときは当てない
       if (m) {
         var tpl = P[k][1 + i];
-        if (tpl) {
-          var slotJaLeft = false;
+        if (tpl && unusedSlotsOk(m, tpl)) {
+          var slotJaLeft = false, hadEmptySlot = false;
           // v82: $1〜$9に加えて ${10} 形式(2桁)にも対応(スロット10個以上の型のため)
-          var out = tpl.replace(/\$(?:\{(\d{1,2})\}|(\d))/g, function (_, d2, d1) {
+          var out = tpl.replace(/\$(?:\{(\d{1,2})\}|(\d))/g, function (_, d2, d1, off) {
             var v = m[+(d2 || d1)];
-            if (v == null) return "";
+            if (v == null || v === "") { hadEmptySlot = true; return ""; }
             // 入れ子の既知フレーズ(要素ラベル・注記など)も翻訳する(深さ5まで)
             var sub = tr(String(v).trim(), d0 + 1);
             // v104.1(総点検・第2回): 入れ子の訳が「半端な訳」(日本語が残ったまま)のときも、日本語が残ったと数える。
             //   以前は「訳が返ってきたか」だけを見ていたため、入れ子が半端でも完訳として確定してしまい、
             //   「avg rating age 7.64・川崎フロンターレ・21」のような崩れた訳が出ていた。
-            if (JA_LEFT_RE.test(sub === null ? String(v) : sub)) slotJaLeft = true;
-            return sub === null ? v : sub;
+            if (sub === null ? rawLeft(v) : notDone(String(v).trim(), sub)) slotJaLeft = true;
+            var rv = sub === null ? normPunct(String(v)) : sub;
+            // v104.4: 値の端の空白と、訳文の側の空白が重ならないようにする(「$1 goals」に「⚽ 」が入って空白が2つ続いていた)
+            if (off > 0 && /\s/.test(tpl.charAt(off - 1))) rv = rv.replace(/^\s+/, "");
+            if (/\s/.test(tpl.charAt(off + _.length))) rv = rv.replace(/\s+$/, "");
+            return rv;
           });
-          if (!slotJaLeft) return out;
+          if (!slotJaLeft) {
+            // v104.4: 値が空のとき、訳文の途中に残る二重の空白を1つにする(「level —  7.1 and  7.0 —」)。
+            //   先頭・末尾の空白は、となりの要素との間を空けるために訳文に入れてあるものなので触らない
+            if (hadEmptySlot) out = out.replace(/(\S)[ \t]{2,}(?=\S)/g, "$1 ");
+            return out;
+          }
+          // v104.4: 値の切り方を、もう1通り(左から最長)試す。値がすべて訳せたときだけ採用する
+          if (typeof P[k][0].execAlt === "function") {
+            var mA = P[k][0].execAlt(s), sameA = !!mA;
+            if (mA) { for (var ai = 1; ai < m.length; ai++) if (mA[ai] !== m[ai]) { sameA = false; break; } }
+            if (mA && !sameA && unusedSlotsOk(mA, tpl)
+              && !(P[k][0].shortLit === true && !slotsAtomic(mA))
+              && !(P[k][0].edgeLit === true && !valueAtomic(mA[1]))
+              && !(P[k][0].startSlot === true && mA[1] && LEAD_DECO_RE.test(mA[1]) && mA[1].replace(LEAD_DECO_ALL_RE, "") !== "")
+              && !(P[k][0].startSlot === true && mA[1] && !leadValueOk(mA[1]))
+              && !(P[k][0].endLit === true && !valueAtomic(mA[mA.length - 1]))) {
+              var leftA = false, emptyA = false;
+              var outA = tpl.replace(/\$(?:\{(\d{1,2})\}|(\d))/g, function (_, d2, d1, off) {
+                var v = mA[+(d2 || d1)];
+                if (v == null || v === "") { emptyA = true; return ""; }
+                var sub = tr(String(v).trim(), d0 + 1);
+                if (sub === null ? rawLeft(v) : notDone(String(v).trim(), sub)) leftA = true;
+                var rv = sub === null ? normPunct(String(v)) : sub;
+                if (off > 0 && /\s/.test(tpl.charAt(off - 1))) rv = rv.replace(/^\s+/, "");
+                if (/\s/.test(tpl.charAt(off + _.length))) rv = rv.replace(/\s+$/, "");
+                return rv;
+              });
+              if (!leftA) { if (emptyA) outA = outA.replace(/(\S)[ \t]{2,}(?=\S)/g, "$1 "); return outA; }
+            }
+          }
           // 「値+単位」の短い型は、値が訳せなかったら当てない(「今回」→「今」のように、単位を落とすだけの半端な訳を作らない)
           if (firstMatchOut === null && P[k][0].shortLit !== true) firstMatchOut = out;
         }
@@ -1360,19 +1541,19 @@
     var pm = PEEL_PREFIX_RE.exec(s);
     if (pm && pm[2] && pm[2] !== s) {
       var bodyP = tr(pm[2].trim(), d0 + 1);
-      if (bodyP !== null && !JA_LEFT_RE.test(bodyP)) return pm[1] + bodyP;
+      if (bodyP !== null && !notDone(pm[2].trim(), bodyP)) return glue(pm[1], bodyP);
     }
     var sm = PEEL_SUFFIX_RE.exec(s);
     if (sm && sm[1] && sm[1] !== s) {
       var bodyS = tr(sm[1].trim(), d0 + 1);
-      if (bodyS !== null && !JA_LEFT_RE.test(bodyS)) return bodyS + sm[2];
+      if (bodyS !== null && !notDone(sm[1].trim(), bodyS)) return glue(bodyS, sm[2]);
     }
     var c0 = s.charAt(0), c1 = s.charAt(s.length - 1);
     var triedInner = null;
     if (s.length > 2 && (c0 === "(" || c0 === "\uff08") && (c1 === ")" || c1 === "\uff09")) {
       triedInner = s.slice(1, -1).trim();
       var innerP = tr(triedInner, d0 + 1);
-      if (innerP !== null && !JA_LEFT_RE.test(innerP)) return c0 + innerP + c1;
+      if (innerP !== null && !notDone(triedInner, innerP)) return c0 + innerP + c1;
     }
     // ---- v104.1(総点検・第2回): 文の前後に残った記号(片方だけの括弧・区切りの「/」「:」「、」)を剥がして訳す ----
     //   画面の文字は、色付きの印や太字の前後で切れて「…展開です。(」「バイエルン・ミュンヘン /」「: このAI自身の予想…」
@@ -1381,7 +1562,7 @@
     var pq = peelEdges(s);
     if (pq && pq[1] !== triedInner) {
       var bodyQ = tr(pq[1], d0 + 1);
-      if (bodyQ !== null && !JA_LEFT_RE.test(bodyQ)) return pq[0] + bodyQ + pq[2];
+      if (bodyQ !== null && !notDone(pq[1], bodyQ)) return glue(glue(pq[0], bodyQ), pq[2]);
     }
     // ---- 複数の文でできた文字列を、訳せる「まとまり」に区切って訳す ----
     //   v104.1(総点検)では1文ずつに割っていたが、型には「2〜3文で1つ」のものがある(端末内の簡易チャットの回答など)。
@@ -1394,21 +1575,22 @@
       for (var ci = 0; ci < s.length; ci++) { buf += s.charAt(ci); if (s.charAt(ci) === "\u3002") { sentences.push(buf); buf = ""; } }
       if (buf.trim()) sentences.push(buf);
       var nS = sentences.length;
-      if (nS >= 2 && nS <= 8) {
+      if (nS >= 2 && nS <= 60) {
         var outS = [], okAll = true;
         for (var si = 0; si < nS && okAll;) {
           var tookS = false;
-          for (var sj = nS; sj > si; sj--) {
+          // v104.4: 9文以上の長い文字列も読む。長いときは、1まとまりを最大4文にして探す(型は長くても2〜3文で1つ)
+          for (var sj = (nS > 8 ? Math.min(nS, si + 4) : nS); sj > si; sj--) {
             if (si === 0 && sj === nS) continue; // 全体は上でもう試した
             var run = sentences.slice(si, sj).join("").trim();
             if (!run) { si = sj; tookS = true; break; }
             var one = tr(run, d0 + 1, true);
-            if (one === null && !JA_LEFT_RE.test(run)) one = run; // 日本語を含まない文(英字だけの文など)はそのまま
-            if (one !== null && !JA_LEFT_RE.test(one)) { outS.push(one); si = sj; tookS = true; break; }
+            if (one === null && !rawLeft(run)) one = normPunct(run); // 日本語を含まない文(英字だけの文など)はそのまま(記号だけ、その言語のものに)
+            if (one !== null && !notDone(run, one)) { outS.push(si > 0 ? capSentence(run, one) : one); si = sj; tookS = true; break; }
           }
           if (!tookS) okAll = false;
         }
-        if (okAll && outS.length) return outS.join(" ");
+        if (okAll && outS.length) return joinRuns(outS);
       }
     }
     // ---- v104.1(総点検・第2回): 「・」で並べた項目を1つずつ訳す ----
@@ -1416,17 +1598,17 @@
     //   全体の型が無いと、後ろの一部だけが別の型に当たって「7/完全移籍(移籍金あり) ・ バレンシアCFより ・ 2025」のような
     //   崩れた訳になっていた。項目ごとに訳し、**すべての項目が訳せたときだけ**採用する。
     //   「・」は名前の中にも入る(アトレティコ・マドリード)ので、先頭から「辞書や名前の対応表にある最も長い連なり」を1項目として読む。
-    if (innerOut === null && s.indexOf("・") > 0) {
+    if (noSeg !== 2 && innerOut === null && s.indexOf("・") > 0) {
       // ① 空白つきの「 ・ 」が区切りのとき(契約欄・試合の見出しなど)は、それだけで割る(名前の中の「・」は割らない)
       if (LIST_SEP_RE.test(s)) {
         var partsL = s.split(LIST_SEP_RE);
-        if (partsL.length >= 2 && partsL.length <= 10) {
+        if (partsL.length >= 2 && partsL.length <= 120) {
           var outL = [], okL = true;
           for (var la = 0; la < partsL.length; la++) {
             var partL = partsL[la].trim();
             var oneL = partL ? tr(partL, d0 + 1) : null;
-            if (oneL === null && partL && !JA_LEFT_RE.test(partL)) oneL = partL; // 日本語を含まない項目(大会名・会場名など)はそのまま
-            if (oneL === null || JA_LEFT_RE.test(oneL)) { okL = false; break; }
+            if (oneL === null && partL && !rawLeft(partL)) oneL = normPunct(partL); // 日本語を含まない項目(大会名・会場名など)はそのまま
+            if (oneL === null || notDone(partL, oneL)) { okL = false; break; }
             outL.push(oneL);
           }
           if (okL) return outL.join(" ・ ");
@@ -1434,20 +1616,26 @@
       } else {
         // ② 空白なしの「・」: 先頭から「辞書や名前の対応表にある最も長い連なり」を1項目として読む
         var toksD = s.split("・");
-        if (toksD.length >= 2 && toksD.length <= 10) {
+        if (toksD.length >= 2 && toksD.length <= 240) {
           var outD = [], okD = true;
+          var longD = toksD.length > 10; // v104.4: 11個以上の並びでは、「・」入りの項目を近く(5個先まで)に限って探す
           for (var da = 0; da < toksD.length && okD;) {
             var tookD = false;
-            for (var db = toksD.length; db > da + 1; db--) {
+            for (var db = (longD ? Math.min(toksD.length, da + 5) : toksD.length); db > da + 1; db--) {
               var runD = toksD.slice(da, db).join("・").trim();
               var exD = runD ? exactOf(runD) : null;
+              // v104.4: 辞書にそのまま無くても、「・」で割らずに訳せる形(「順位・勝点を軽視した(17件)」= 辞書の見出し+件数)なら1項目
+              if (exD === null && runD) {
+                var trD = tr(runD, d0 + 1, 2);
+                if (trD !== null && !notDone(runD, trD)) exD = trD;
+              }
               if (exD !== null) { outD.push(exD); da = db; tookD = true; break; }
             }
             if (tookD) continue;
             var tokD = toksD[da].trim();
             var oneD = tokD ? tr(tokD, d0 + 1) : null;
-            if (oneD === null) { if (!tokD || JA_LEFT_RE.test(tokD)) { okD = false; break; } oneD = tokD; }
-            if (JA_LEFT_RE.test(oneD)) { okD = false; break; }
+            if (oneD === null) { if (!tokD || rawLeft(tokD)) { okD = false; break; } oneD = normPunct(tokD); }
+            if (notDone(tokD, oneD)) { okD = false; break; }
             outD.push(oneD);
             da++;
           }
@@ -1460,28 +1648,53 @@
     //   文の中の読点と区別するため、**すべての項目が辞書か名前の対応表にそのまま載っている**ときだけ(型は使わない)。
     if (s.indexOf(COMMA_JA) > 0) {
       var itemsC = s.split(COMMA_JA);
-      if (itemsC.length >= 2 && itemsC.length <= 12) {
+      if (itemsC.length >= 2 && itemsC.length <= 120) {
         var outC = [], okC = true;
+        var longC = itemsC.length > 40; // v104.4: 41個以上の並びは、名前(辞書・対応表にそのまま載っているもの)だけを訳す
         for (var ca = 0; ca < itemsC.length; ca++) {
           var itC = itemsC[ca].trim();
           var oneC = itC ? exactOf(itC) : null;
-          if (oneC === null && itC && !JA_LEFT_RE.test(itC)) oneC = itC;
-          if (oneC === null || JA_LEFT_RE.test(oneC)) { okC = false; break; }
+          // v104.4: 名前だけでなく、文の部品(「知識が138件増えました」など)の並びも訳す(型を使う。すべての項目が訳せたときだけ)
+          if (oneC === null && itC && !longC) oneC = tr(itC, d0 + 1);
+          if (oneC === null && itC && !rawLeft(itC)) oneC = normPunct(itC);
+          if (oneC === null || notDone(itC, oneC)) { okC = false; break; }
           outC.push(oneC);
         }
         if (okC) return outC.join((typeof LIST_JOIN === "object" && LIST_JOIN && LIST_JOIN[appLang]) || ", ");
+        // v104.4: 括弧の中に読点がある並び(「A(…を下回り、本当に低下傾向)、B(…)」)。読点で割った1つずつでは訳せないときに限り、
+        //   括弧の外にある読点だけで割り直す(すべての項目が訳せたときだけ採用。半端な訳は作らない)
+        if (itemsC.length >= 3 && itemsC.length <= 60) {
+          var topC = [], bufC = "", depC = 0;
+          for (var ta = 0; ta < itemsC.length; ta++) {
+            bufC = bufC === "" ? itemsC[ta] : bufC + COMMA_JA + itemsC[ta];
+            depC = parenDepth(bufC);
+            if (depC === 0) { topC.push(bufC); bufC = ""; }
+          }
+          if (bufC === "" && topC.length >= 2 && topC.length < itemsC.length) {
+            var outT = [], okT = true;
+            for (var tb = 0; tb < topC.length; tb++) {
+              var itT = topC[tb].trim();
+              var oneT = itT ? exactOf(itT) : null;
+              if (oneT === null && itT) oneT = tr(itT, d0 + 1);
+              if (oneT === null && itT && !rawLeft(itT)) oneT = normPunct(itT);
+              if (oneT === null || notDone(itT, oneT)) { okT = false; break; }
+              outT.push(oneT);
+            }
+            if (okT) return outT.join((typeof LIST_JOIN === "object" && LIST_JOIN && LIST_JOIN[appLang]) || ", ");
+          }
+        }
       }
     }
     // ---- v104.1(総点検・第2回): 空白つきの「 / 」で並べた項目(選手検索の候補の「クラブ / ポジション / 国」など)を1つずつ訳す ----
     if (SLASH_SEP_RE.test(s)) {
       var partsS = s.split(SLASH_SEP_RE);
-      if (partsS.length >= 2 && partsS.length <= 6) {
+      if (partsS.length >= 2 && partsS.length <= 120) {
         var outSl = [], okSl = true;
         for (var sa = 0; sa < partsS.length; sa++) {
           var partS = partsS[sa].trim();
           var oneSl = partS ? tr(partS, d0 + 1) : null;
-          if (oneSl === null && partS && !JA_LEFT_RE.test(partS)) oneSl = partS;
-          if (oneSl === null || JA_LEFT_RE.test(oneSl)) { okSl = false; break; }
+          if (oneSl === null && partS && !rawLeft(partS)) oneSl = normPunct(partS);
+          if (oneSl === null || notDone(partS, oneSl)) { okSl = false; break; }
           outSl.push(oneSl);
         }
         if (okSl) return outSl.join(" / ");
@@ -1492,13 +1705,13 @@
     //   まるごと日本語のまま残っていた。1つずつ訳し、各言語の引用符でつなぐ(すべて訳せたときだけ)。
     if (s.indexOf(QUOTE_SEP) > 0) {
       var itemsQ = s.split(QUOTE_SEP);
-      if (itemsQ.length >= 2 && itemsQ.length <= 12) {
+      if (itemsQ.length >= 2 && itemsQ.length <= 60) {
         var outQ = [], okQ = true;
         for (var qa = 0; qa < itemsQ.length; qa++) {
           var itQ = itemsQ[qa].trim();
           var oneQ = itQ ? tr(itQ, d0 + 1) : null;
-          if (oneQ === null && itQ && !JA_LEFT_RE.test(itQ)) oneQ = itQ;
-          if (oneQ === null || JA_LEFT_RE.test(oneQ)) { okQ = false; break; }
+          if (oneQ === null && itQ && !rawLeft(itQ)) oneQ = normPunct(itQ);
+          if (oneQ === null || notDone(itQ, oneQ)) { okQ = false; break; }
           outQ.push(oneQ);
         }
         if (okQ) return outQ.join(appLang === "zh" ? QUOTE_SEP : appLang === "es" ? "», «" : '", "');
@@ -1509,9 +1722,174 @@
     //   「⦿歳」「⦿年⦿月」「⦿勝ち」のような短い型が、理解していない文の端だけに当たって語順を崩し、
     //   「7/完全移籍(移籍金あり) ・ バレンシアCFより ・ 2025」「一般に is 守備が安定した側が有利.」のような
     //   意味の通らない混ざり方になっていた。「ほぼ訳せた」もの(半分以上が訳せて、残りが原文どおり1か所にまとまっている)だけを使う。
+    // ---- v104.4: 組み立ての形(文。/ 見出し: 値 / 名前(補足)/ A → B / 「引用」/ 省略の「…」)を部品ごとに訳す ----
+    //   すべての部品が訳せたときだけ採用する(半端な訳は作らない)。文まるごとの型・辞書があれば、そちらが先に当たっている。
+    var apM = AI_PROSE_RE.exec(s);
+    if (apM) {
+      var apLab = exactOf(apM[1]);
+      if (apLab !== null) {
+        var apSrc = apM[2].trim();
+        var apBody = tr(apSrc, d0 + 1);
+        if (apBody !== null && !notDone(apSrc, apBody)) return apLab + " " + apBody;
+        if (apBody === null && !RAW_JA_RE.test(apSrc)) return apLab + " " + apSrc; // 本文に日本語が無い(その言語で書かれた結論など)
+        var apOut = apLab + " " + (AI_PROSE_NOTE[appLang] || "") + " " + apSrc;
+        if (HALF !== null) HALF.set(s, apOut); // 本文は日本語のまま = 訳しきれていない(ほかの文の部品としては使わない)
+        return apOut;
+      }
+    }
+    var stOut = trStruct(s, d0);
+    if (stOut !== null) return stOut;
     if (firstMatchOut !== null && !halfOk(s, firstMatchOut)) firstMatchOut = null;
     if (innerOut !== null && !halfOk(s, innerOut)) innerOut = null;
-    return firstMatchOut !== null ? firstMatchOut : innerOut;
+    var halfOut = firstMatchOut !== null ? firstMatchOut : innerOut;
+    if (halfOut !== null && HALF !== null) { if (HALF.size > 30000) HALF.clear(); HALF.set(s, halfOut); }
+    return halfOut;
+  }
+  /** 開いたまま閉じていない括弧の数(( ) と 「 」 と 【 】。全角の括弧も数える)。0 なら、括弧はすべて閉じている */
+  function parenDepth(x) {
+    var d = 0;
+    for (var pi = 0; pi < x.length; pi++) {
+      var pc = x.charAt(pi);
+      if (pc === "(" || pc === "\uff08" || pc === "\u300c" || pc === "\u3010") d++;
+      else if (pc === ")" || pc === "\uff09" || pc === "\u300d" || pc === "\u3011") { if (d > 0) d--; }
+    }
+    return d;
+  }
+  /** 部品1つを訳す。日本語を含まない部品はそのまま(読点だけ、その言語の区切りに)。訳しきれなければ null */
+  function trPart(x, d0) {
+    var p = String(x).trim();
+    if (!p) return "";
+    var o = tr(p, d0 + 1);
+    if (o === null) return rawLeft(p) ? null : normPunct(p);
+    return notDone(p, o) ? null : o;
+  }
+  /** 日本語を含まない文字列の中の「、」を、その言語の区切りにする(「O. Ueda、G. Bauer」→「O. Ueda, G. Bauer」) */
+  //   v104.4: 「。」「」：（）！？ も、その言語の記号にする(「731。」→「731.」/「「Top 4」」→「“Top 4”」)。
+  //   値の中の「名前(補足)」は、ほかの訳文と同じく括弧の前に空白を入れる(「O. Ueda(Knee Injury)」→「O. Ueda (Knee Injury)」)。
+  //   中国語は、もとの書き方(全角の記号・括弧の前に空白なし)がそのまま正しいので触らない。
+  var FW_PUNCT_RE = /[、。「」『』：（）！？]/;
+  var TIGHT_PAREN_RE = /([A-Za-z0-9\u00c0-\u024f.%])\((?!(?:s|es)\))(?=[^\s)])/g;
+  function normPunct(p) {
+    if (appLang === "zh" || RAW_JA_RE.test(p)) return p;
+    var q = p;
+    if (FW_PUNCT_RE.test(q)) {
+      if (q.indexOf(COMMA_JA) !== -1) q = q.split(COMMA_JA).map(function (x) { return x.trim(); }).join(", ");
+      q = q.replace(/。\s*(?=\S)/g, ". ").replace(/。$/, ".");
+      q = q.replace(/[「『]([^「」『』]*)[」』]/g, appLang === "es" ? "«$1»" : "“$1”");
+      q = q.replace(/：\s*/g, ": ").replace(/\s*（/g, " (").replace(/）/g, ")").replace(/！/g, "!").replace(/？/g, "?");
+    }
+    if (q.indexOf("(") > 0) q = q.replace(TIGHT_PAREN_RE, "$1 (");
+    return q;
+  }
+  /** 2つの訳文をつなぐ。つなぎ目に空白が2つ続くときは1つにする(「⚽ 」+「 goals」→「⚽ goals」) */
+  function glue(a, b) {
+    return (a && b && /\s$/.test(a) && /^\s/.test(b)) ? a + b.replace(/^\s+/, "") : a + b;
+  }
+  /** 英語・スペイン語: 文の頭の1字を大文字にする。src(日本語の原文)が句点で終わる文のときだけ。小文字だけの語で始まるときに限る(xG・iOS・v7 は変えない) */
+  var CAP_SRC_END_RE = /[\u3002\uff01\uff1f]\s*$/;
+  var CAP_WORD_RE = /^[a-z\u00df-\u00f6\u00f8-\u00ff]+(?![A-Za-z0-9\u00c0-\u024f])/;
+  var CAP_LEAD_RE = /^(?:[^\x00-\x7f\u00a1-\u024f]|\s)+/; // 文の頭の飾り(絵文字・記号)と空白
+  function capSentence(src, out) {
+    if ((appLang !== "en" && appLang !== "es") || typeof out !== "string" || !out || !CAP_SRC_END_RE.test(src)) return out;
+    var lead = CAP_LEAD_RE.exec(out), at = lead ? lead[0].length : 0, rest = at ? out.slice(at) : out;
+    if (!rest || /^[a-z]+\s*=/.test(rest)) return out; // 「w = 市場の比率」のような、項目名の説明は変えない
+    return CAP_WORD_RE.test(rest) ? out.slice(0, at) + rest.charAt(0).toUpperCase() + rest.slice(1) : out;
+  }
+  /** 訳した文を順につなぐ。中国語は、全角の句点(。！？)のあとに空白を入れない */
+  function joinRuns(arr) {
+    if (appLang !== "zh") return arr.join(" ");
+    var o = "";
+    for (var ji = 0; ji < arr.length; ji++) {
+      if (ji > 0 && !/[。！？]$/.test(o)) o += " ";
+      o += arr[ji];
+    }
+    return o;
+  }
+  var AI_PROSE_RE = /^(【AI[^】]{1,30}】)\s*([\s\S]+)$/;
+  var AI_PROSE_NOTE = { en: "(original Japanese)", zh: "(日语原文)", es: "(original en japonés)" };
+  var SENT_END = { "\u3002": 1, "\uff01": 1, "\uff1f": 1 };          // 。！？
+  var ARROW_RE = /\s*(→|⇒|←|↔)\s*|\s+(—|–|-)\s+/;
+  var TAG_PREFIX_RE = /^((?:\d{1,2}\/\d{1,2}\s+)?\[[^\]\u3040-\u30ff\u4e00-\u9fa5]{1,24}\]\s*|\d{1,2}\/\d{1,2}\s+|\d{1,2}[.)]\s+)([\s\S]+)$/;
+  function trStruct(s, d0) {
+    var n = s.length;
+    if (n < 2 || n > 1200 || LINE_BREAK_RE.test(s) || !RAW_JA_RE.test(s)) return null; // 日本語を含まない文字列(すでに訳した文など)には手を付けない
+    var last = s.charAt(n - 1);
+    // ① 文の終わりの「。」「！」「？」(文が1つだけのとき。2つ以上の文は、上の「文のまとまり」が受け持つ)
+    var firstDot = s.indexOf("\u3002");
+    if (SENT_END[last] === 1 && (firstDot === -1 || firstDot === n - 1)) {
+      var b1 = trPart(s.slice(0, -1), d0);
+      if (b1) {
+        var endCh = last === "\u3002" ? (appLang === "zh" ? "\u3002" : ".") : last === "\uff01" ? "!" : "?";
+        return /[.!?\u3002\uff01\uff1f:]$/.test(b1) ? b1 : b1 + endCh;
+      }
+    }
+    // ② 省略の「…」で終わる(切り詰めた文)。中身が訳せたときだけ
+    if (last === "\u2026" && n > 2) {
+      var b2 = trPart(s.slice(0, -1), d0);
+      if (b2) return b2 + "\u2026";
+    }
+    // ③ 「引用」まるごと
+    var first = s.charAt(0);
+    if ((first === "\u300c" && last === "\u300d" && s.indexOf("\u300d") === n - 1) || (first === "\u300e" && last === "\u300f" && s.indexOf("\u300f") === n - 1)) {
+      var b3 = trPart(s.slice(1, -1), d0);
+      if (b3) return appLang === "zh" ? "\u201c" + b3 + "\u201d" : appLang === "es" ? "\u00ab" + b3 + "\u00bb" : "\u201c" + b3 + "\u201d";
+    }
+    // ④ 先頭の日付・札([proposal] など)・番号(1. )は、そのまま残して続きを訳す
+    var tg = TAG_PREFIX_RE.exec(s);
+    if (tg && tg[2]) {
+      var b4 = trPart(tg[2], d0);
+      if (b4) return tg[1] + b4;
+    }
+    // ⑤ 末尾の括弧: 「名前(補足)」→ 名前 と 補足 を別々に
+    if (last === ")" || last === "\uff09") {
+      var depthP = 0, openAt = -1;
+      for (var pi = n - 1; pi >= 0; pi--) {
+        var pc = s.charAt(pi);
+        if (pc === ")" || pc === "\uff09") depthP++;
+        else if (pc === "(" || pc === "\uff08") { depthP--; if (depthP === 0) { openAt = pi; break; } }
+      }
+      if (openAt > 0) {
+        var head5 = trPart(s.slice(0, openAt), d0);
+        if (head5) {
+          var in5 = trPart(s.slice(openAt + 1, -1), d0);
+          if (in5 !== null) return head5 + (appLang === "zh" ? "(" : " (") + in5 + ")";
+        }
+      }
+    }
+    // ⑥ 「見出し: 値」(最初のコロンで分ける。時刻や比率の「19:30」「2:1」は分けない)
+    for (var ci = 1; ci < n - 1 && ci <= 90; ci++) {
+      var cc = s.charAt(ci);
+      if (cc !== ":" && cc !== "\uff1a") continue;
+      if (/\d/.test(s.charAt(ci - 1)) && /\d/.test(s.charAt(ci + 1))) continue;
+      var l6 = trPart(s.slice(0, ci), d0);
+      if (l6) {
+        var r6 = trPart(s.slice(ci + 1), d0);
+        if (r6) return l6 + ": " + r6;
+      }
+      break; // 最初のコロンだけを見る
+    }
+    // ⑦ 矢印・ダッシュで並べたもの(「5→6」「改善前 → 改善後」「YES — 理由」)
+    if (ARROW_RE.test(s)) {
+      var partsA = s.split(/(\s*(?:→|⇒|←|↔)\s*|\s+(?:—|–|-)\s+)/);
+      if (partsA.length >= 3 && partsA.length <= 13) {
+        var outA = "", okA = true, anyJa = false;
+        for (var ai = 0; ai < partsA.length; ai++) {
+          if (ai % 2 === 1) { outA += " " + partsA[ai].trim() + " "; continue; }
+          var oneA = trPart(partsA[ai], d0);
+          if (oneA === null || (oneA === "" && partsA[ai].trim() !== "")) { okA = false; break; }
+          if (oneA !== partsA[ai].trim()) anyJa = true; // 1つは実際に訳されたこと(中国語は漢字だけの部品もあるので、文字の種類では見ない)
+          outA += oneA;
+        }
+        if (okA && anyJa) return outA.trim();
+      }
+    }
+    // ⑧ 試合の結果の行(「川崎フロンターレ 1-1 横浜F・マリノス」): 両側の名前を別々に
+    var sc = /^(.+?)\s+(\d{1,2})\s*[-\u2013]\s*(\d{1,2})\s+(.+)$/.exec(s);
+    if (sc) {
+      var h8 = trPart(sc[1], d0);
+      if (h8) { var a8 = trPart(sc[4], d0); if (a8) return h8 + " " + sc[2] + "-" + sc[3] + " " + a8; }
+    }
+    return null;
   }
   var LIST_SEP_RE = /\s+・\s+/;
   var QUOTE_SEP = "」「";
@@ -1535,12 +1913,44 @@
   //   以前は「完全移籍(移籍金あり) ・ トッテナム・ホットスパーより ・ 2023年8月」の全体に「⦿年⦿月」が当たり、
   //   「8/完全移籍… ・ 2023」のように文の端だけを動かして語順を崩していた。
   //   スロットに「。」や「 ・ 」(項目の区切り)が入るとき、辞書にも名前の対応表にも無い「・」入りの並びのときは当てない。
+  function valueAtomic(v) {
+    if (v == null || v === "") return true;
+    if (v.indexOf("。") !== -1 || LIST_SEP_RE.test(v)) return false;
+    if (v.indexOf("・") !== -1 && exactOf(v.trim()) === null) return false;
+    if ((v.indexOf(": ") !== -1 || v.indexOf("\uff1a") !== -1) && exactOf(v.trim()) === null) return false; // v104.4
+    return true;
+  }
+  var LEAD_TAG_RE = /^\s*(?:\d{1,2}\/\d{1,2}\s+)?(?:\[[^\]]{1,60}\]|\([^)]{1,60}\)|\uff08[^\uff09]{1,60}\uff09|\u3010[^\u3011]{1,40}\u3011)\s*\S/;
+  /** 値で始まる型の最初の値として使えるか(札・括弧で始まって文字が続くもの、見出しの「: 」を含むものは使わない) */
+  function leadValueOk(v) {
+    var t = String(v).trim();
+    if (!t) return true;
+    if (exactOf(t) !== null) return true;
+    if (LEAD_TAG_RE.test(t)) return false;
+    if (t.indexOf(": ") !== -1 || t.indexOf("\uff1a") !== -1) return false;
+    return true;
+  }
   function slotsAtomic(m) {
+    for (var q = 1; q < m.length; q++) { if (!valueAtomic(m[q])) return false; }
+    return true;
+  }
+  // v104.4: 訳文で使わない値(曜日など)は、短いひとかたまりのときだけ捨ててよい。
+  //   確かめずに捨てると、「11月30日(月)〜12月6日(日)」に「11月⦿日(⦿)」が当たったとき、2つめの値(「月)〜12月6日(日」)ごと
+  //   期間の後ろ半分が黙って消える(訳は「Nov 30」になり、日本語が残らないので見つけにくい)。
+  var TPL_USED = Object.create(null);
+  var DROP_BAD_RE = /[()\uff08\uff09\u300c\u300d\u300e\u300f\u3010\u3011\u301c~\uff5e\u3001\u3002\s]/;
+  function unusedSlotsOk(m, tpl) {
+    var used = TPL_USED[tpl];
+    if (!used) {
+      used = {};
+      tpl.replace(/\$(?:\{(\d{1,2})\}|(\d))/g, function (_, d2, d1) { used[+(d2 || d1)] = 1; return _; });
+      TPL_USED[tpl] = used;
+    }
     for (var q = 1; q < m.length; q++) {
+      if (used[q]) continue;
       var v = m[q];
       if (v == null || v === "") continue;
-      if (v.indexOf("。") !== -1 || LIST_SEP_RE.test(v)) return false;
-      if (v.indexOf("・") !== -1 && exactOf(v.trim()) === null) return false;
+      if (v.length > 6 || DROP_BAD_RE.test(v)) return false;
     }
     return true;
   }
@@ -1606,33 +2016,192 @@
     return [s.slice(0, a), body, s.slice(b)];
   }
   // 先頭/末尾の絵文字・記号(絵文字・矢印・囲み文字・異体字セレクタ・空白・一部の記号)
-  var PEEL_EMOJI = "(?:[\\u2190-\\u21FF\\u2300-\\u23FF\\u2460-\\u24FF\\u25A0-\\u27BF\\u2900-\\u297F\\u2B00-\\u2BFF\\u3030\\u303D\\u3297\\u3299\\uFE0F\\u200D]|\\uD83C[\\uDC00-\\uDFFF]|\\uD83D[\\uDC00-\\uDFFF]|\\uD83E[\\uDC00-\\uDFFF]|[\\s\\u25B8\\u203B\\u2022])";
+  var PEEL_EMOJI = "(?:[\\u2190-\\u21FF\\u2300-\\u23FF\\u2460-\\u24FF\\u25A0-\\u27BF\\u2900-\\u297F\\u2B00-\\u2BFF\\u3030\\u303D\\u3297\\u3299\\uFE0F\\u200D]|\\uD83C[\\uDC00-\\uDFFF]|\\uD83D[\\uDC00-\\uDFFF]|\\uD83E[\\uDC00-\\uDFFF]|[\\s\\u25B8\\u203B\\u2022\\u2139\\u2014\\u2013])";
   var PEEL_PREFIX_RE = new RegExp("^(" + PEEL_EMOJI + "+)([\\s\\S]+)$");
+  // v104.4: 値の先頭が飾り(空白以外)で始まるか/先頭の飾りをまとめて取り除く
+  var LEAD_DECO_RE = new RegExp("^(?!\\s)" + PEEL_EMOJI);
+  var LEAD_DECO_ALL_RE = new RegExp("^" + PEEL_EMOJI + "+");
   var PEEL_SUFFIX_RE = new RegExp("^([\\s\\S]+?)(" + PEEL_EMOJI + "+)$");
+  // ---- v104.4: 日本語の約物(・ 〜 など)を、その言語の約物に直す ----
+  //   かな・漢字が無い文字のかたまり(「Premier League ・ 12/6 15:30」「・What weaknesses?」)は訳の対象にならないので、
+  //   日本語の中黒がそのまま残っていた。訳文の中の「・」も同じ。かなが残っている文(まだ訳せていない日本語)は触らない。
+  var PUNCT_LATIN_RE = /[\u30fb\u301c\uff5e\uff0f\u3001\u3002\uff1a\uff08\uff09]/;
+  var PUNCT_ZH_RE = /[\u30fb\u301c]/;
+  var PUNCT_KANA_RE = /[\u3041-\u3093\u30a1-\u30f6]/;
+  var PUNCT_HAN_RE = /[\u4e00-\u9fa5]/;
+  function punctNeeded(s) {
+    if (appLang === "zh") return PUNCT_ZH_RE.test(s);
+    if (appLang === "en" || appLang === "es") return PUNCT_LATIN_RE.test(s);
+    return false;
+  }
+  function localPunct(s, sure) {
+    if (typeof s !== "string" || !s || !punctNeeded(s) || PUNCT_KANA_RE.test(s)) return s;
+    if (appLang === "zh") {
+      // 漢字を含む文は、直してよいと分かっているときだけ直す: 呼ぶ側が「訳した結果だ」「もう訳し直さない文字だ」と知っているとき(sure)か、
+      //   この仕組みが出した訳・簡体字で書かれた文のとき。
+      //   かなの無い日本語(「新規予測: 26件 ・」)の中黒を先に直すと、言語パックが届いたあとに型が当たらなくなり、日本語のまま残る
+      if (sure !== true && PUNCT_HAN_RE.test(s) && !(OUTSET !== null && OUTSET.has(s.trim())) && !zhWritten(s)) return s;
+      return s.replace(/\u30fb/g, "\u00b7").replace(/\u301c/g, "\uff5e");
+    }
+    if (PUNCT_HAN_RE.test(s)) return s; // 英語・スペイン語: 漢字が残っている(訳せていない)ものは触らない
+    var q = s.replace(/([^\s]?)([ \t\u3000]*)\u30fb([ \t\u3000]*)(?=([^\s]?))/g, function (_, a, sp1, sp2, b) {
+      return a + (a ? " " : sp1) + "\u00b7" + (b ? " " : sp2);
+    });
+    q = q.replace(/[\u301c\uff5e]/g, "\u2013");
+    q = q.replace(/(\S)[ \t]*\uff0f[ \t]*(?=\S)/g, "$1 / ").replace(/\uff0f/g, "/");
+    q = q.replace(/[ \t]*\u3001[ \t]*(?=\S)/g, ", ").replace(/\u3001/g, ",");
+    q = q.replace(/\u3002[ \t]*(?=\S)/g, ". ").replace(/\u3002/g, ".");
+    q = q.replace(/\uff1a[ \t]*(?=\S)/g, ": ").replace(/\uff1a/g, ":");
+    q = q.replace(/(\S)[ \t]*\uff08/g, "$1 (").replace(/\uff08/g, "(").replace(/\uff09/g, ")");
+    return q;
+  }
+  /** 言語パックの件が最後まで片づいたか(届いた/取り直しても届かなかった)。オフラインで待っている間・取り直している間は false。
+   *   訳していない文字の約物は、これが true になってから直す(それまでは、あとで元の1文に戻して訳し直すことがあるため) */
+  function packFinal() {
+    var st = null;
+    try { st = window.__i18nPackState; } catch (ePf) { st = null; }
+    return st === "loaded" || st === "failed";
+  }
   // どこからでも使える翻訳関数(辞書に無ければ原文のまま返す)
   window.t = function (s) {
     var str = String(s == null ? "" : s);
     var r = tr(str.trim());
-    return r === null ? str : r;
+    return localPunct(r === null ? str : capSentence(str.trim(), r), r !== null);
   };
 
   var seen = (typeof WeakSet === "function") ? new WeakSet() : null;
+  // v104.4: この仕組みが書き込んだ文字の控え(文字の節 → 書き込んだ文字)。言語パックが届いたあとの総なめで、訳し終わった節を
+  //   もう一度訳さないために使う(中国語では訳した文も漢字なので、もう一度通すと別の型が当たって崩れることがある)。
+  //   画面のプログラムが節の文字を書き換えたときは、控えと違う文字になるので、ふつうに訳す。
+  var WROTE = (typeof WeakMap === "function") ? new WeakMap() : null;
   // v104.1(総点検・第2回): <script> や <style> の中身も「文字の節」として拾われ、プログラム本体(数十万字)を
   //   丸ごと翻訳にかけていた(日本語以外の画面の起動時に、毎回 0.1〜0.3 秒の無駄)。入力欄の中身(textarea)も訳さない。
   var SKIP_PARENT = { SCRIPT: 1, STYLE: 1, NOSCRIPT: 1, TEMPLATE: 1, TEXTAREA: 1 };
   function translateTextNode(n) {
     if (seen) { if (seen.has(n)) return; seen.add(n); }
+    if (WROTE && WROTE.get(n) === n.nodeValue) return; // v104.4: 自分が書いた文字のままの節は、訳し直さない
     var pn = n.parentNode;
     if (pn && pn.nodeType === 1 && SKIP_PARENT[pn.nodeName] === 1) return;
     var raw = n.nodeValue;
-    if (!raw || !/[ぁ-んァ-ヶ一-龥]/.test(raw)) return;
+    if (!raw) return;
+    if (!/[ぁ-んァ-ヶ一-龥]/.test(raw)) {
+      // v104.4: かな・漢字が無い文字のかたまりにも、日本語の約物(・ 〜)が残っていることがある(訳し終わった言葉を画面が「・」でつないだ所など)
+      //   言語パックの件が片づいてから直す: それまでは、絵文字を隠す処理が分けた文字のかけらを、あとで元の1文に戻して訳し直すことがある。
+      //   先にかけらの「・」を直してしまうと、戻した文に型が当たらなくなる
+      if (packFinal() && punctNeeded(raw) && !(pn && pn.nodeType === 1 && pn.closest && pn.closest("[data-no-tr]"))) { var fx0 = localPunct(raw); if (fx0 !== raw) n.nodeValue = fx0; }
+      return;
+    }
     // v104.3: data-no-tr の中は訳さない(勝・分・負の1文字など、画面が言語に合わせた文字を直接出している所。
     //   辞書の「分」は時間の「分」の訳なので、日本語のまま開いてから言語を切り替えたときに取り違えないようにする)
     if (pn && pn.nodeType === 1 && pn.closest && pn.closest("[data-no-tr]")) return;
     var s = raw.trim();
     if (!s) return;
-    var rep = tr(s);
-    if (rep !== null && rep !== s) n.nodeValue = raw.replace(s, rep);
+    var rep = tr(s), src = s;
+    // v104.4: テンプレートの中で折り返して書いた文は、文字の節の中に改行と字下げが入る(「…クラブ(追跡対象) ・⏎      👤 選手更新:」)。
+    //   そのままでは型に当たらないので、訳せなかったときは、改行と前後の空白を1つの空白にした形でも試す
+    //   (改行入りの型が辞書にあるものは、上の1回目で当たる)。
+    if ((rep === null || notDone(s, rep)) && LINE_BREAK_RE.test(s)) {
+      var s2 = s.replace(/\s*[\n\r\u2028\u2029]+\s*/g, " ");
+      var rep2 = tr(s2);
+      if (rep2 !== null && !notDone(s2, rep2)) { rep = rep2; src = s2; }
+    }
+    if (rep === null || rep === src) {
+      // v104.4: 訳す必要の無い文字のかたまり(中国語の画面の、すでに中国語の文など)にも、日本語の約物が残っていれば直す
+      if (packFinal() && punctNeeded(raw)) { var fx1 = localPunct(raw, true); if (fx1 !== raw) n.nodeValue = fx1; }
+      return;
+    }
+    // v104.4: 半端な訳(一部が日本語のまま)は、言語パックが届くまで画面に当てない。
+    //   先に当ててしまうと原文が失われ、パックが届いても訳し直せない(「Criteria working well recently(本日12件の的中を分析):」のような混ざった文が残る)。
+    //   パックが届いたあとの総なめで、もう一度ここを通る。
+    if (!packSettled && notDone(src, rep)) { if (seen && seen.delete) seen.delete(n); return; }
+    rep = localPunct(capSentence(src, rep), true);
+    // 訳文をそのまま入れる(置き換えの特別な記号「$&」などとして読まれないように、関数で渡す)
+    n.nodeValue = raw.replace(s, function () { return rep; });
+    if (WROTE) WROTE.set(n, n.nodeValue);
+  }
+  // ---- v104.4: 要素の境目の空白(英語・スペイン語の画面だけ) ----
+  var SP_ON = appLang === "en" || appLang === "es";
+  var SP_INLINE = { B: 1, STRONG: 1, SPAN: 1, EM: 1, I: 1, A: 1, SMALL: 1, U: 1, MARK: 1, CODE: 1, SUB: 1, SUP: 1, ABBR: 1, FONT: 1 };
+  var SP_LET = /[A-Za-z\u00c0-\u024f]/, SP_NUM = /[0-9]/;
+  /** 行内の要素の中の、いちばん端の文字の節(無ければ null) */
+  function spEdge(el, last) {
+    var c = last ? el.lastChild : el.firstChild;
+    while (c) {
+      if (c.nodeType === 3) { if (c.nodeValue !== "") return c; }
+      else if (c.nodeType === 1) return SP_INLINE[c.nodeName] === 1 ? spEdge(c, last) : null;
+      c = last ? c.previousSibling : c.nextSibling;
+    }
+    return null;
+  }
+  /** 同じ行の中で、すぐ前にある文字の節(行を分ける要素をまたぐときは null) */
+  function spPrev(n) {
+    var cur = n;
+    for (var hop = 0; hop < 8; hop++) {
+      var sib = cur.previousSibling;
+      while (sib) {
+        if (sib.nodeType === 3) { if (sib.nodeValue !== "") return sib; }
+        else if (sib.nodeType === 1) return SP_INLINE[sib.nodeName] === 1 ? spEdge(sib, true) : null;
+        sib = sib.previousSibling;
+      }
+      var p = cur.parentNode;
+      if (!p || p.nodeType !== 1 || SP_INLINE[p.nodeName] !== 1) return null;
+      cur = p;
+    }
+    return null;
+  }
+  /** 前の文字の節(pv)と、この文字の節(v)が、空白なしでくっついていて読みにくい形か */
+  function spTight(pv, v) {
+    var a = pv.charAt(pv.length - 1), b = v.charAt(0);
+    if (!a || !b || /\s/.test(a) || /\s/.test(b)) return false;
+    if (a === "\u00b7" || b === "\u00b7") return true; // v104.4: 区切りの中黒「·」の前後
+    if (b === "(") return SP_LET.test(a) || SP_NUM.test(a) || a === "%" || a === ")";
+    if (SP_NUM.test(a) && SP_LET.test(b)) return /^[A-Za-z\u00c0-\u024f]{2,}/.test(v) && !/^(?:st|nd|rd|th)(?![A-Za-z\u00c0-\u024f])/.test(v);
+    if (SP_LET.test(a) && SP_NUM.test(b)) return /[A-Za-z\u00c0-\u024f]{2,}$/.test(pv);
+    if (a === "." && /[a-z\u00df-\u024f)]\.$/.test(pv)) return /^[A-Z\u00c0-\u00de\u00bf\u00a1]/.test(v);
+    return false;
+  }
+  /** root の中の文字の節について、前の文字の節との境目に空白が要るなら入れる */
+  function spaceBoundaries(root) {
+    if (!SP_ON || !root) return;
+    try {
+      var list = [];
+      if (root.nodeType === 3) list.push(root);
+      else if (root.nodeType === 1 || root.nodeType === 9 || root.nodeType === 11) {
+        var w2 = document.createTreeWalker(root, NodeFilter.SHOW_TEXT, null), n2;
+        while ((n2 = w2.nextNode())) list.push(n2);
+      }
+      // root のすぐ後ろにある文字の節(root の最後の文字との境目)も見る
+      var after = null;
+      if (root.nodeType === 1 && SP_INLINE[root.nodeName] === 1) {
+        var cur = root;
+        for (var hop = 0; hop < 8 && after === null; hop++) {
+          var sib = cur.nextSibling, stop = false;
+          while (sib && !stop) {
+            if (sib.nodeType === 3) { if (sib.nodeValue !== "") { after = sib; stop = true; } }
+            else if (sib.nodeType === 1) { after = SP_INLINE[sib.nodeName] === 1 ? spEdge(sib, false) : null; stop = true; }
+            if (!stop) sib = sib.nextSibling;
+          }
+          if (stop) break;
+          var p = cur.parentNode;
+          if (!p || p.nodeType !== 1 || SP_INLINE[p.nodeName] !== 1) break;
+          cur = p;
+        }
+      } else if (root.nodeType === 3) {
+        var s3 = root.nextSibling;
+        while (s3 && s3.nodeType !== 3 && s3.nodeType !== 1) s3 = s3.nextSibling;
+        if (s3 && s3.nodeType === 3 && s3.nodeValue !== "") after = s3;
+        else if (s3 && s3.nodeType === 1 && SP_INLINE[s3.nodeName] === 1) after = spEdge(s3, false);
+      }
+      if (after) list.push(after);
+      for (var i = 0; i < list.length; i++) {
+        var t = list[i], v = t.nodeValue;
+        if (!v) continue;
+        var pp = t.parentNode;
+        if (pp && pp.nodeType === 1 && (SKIP_PARENT[pp.nodeName] === 1 || pp.nodeName === "OPTION" || pp.nodeName === "PRE")) continue;
+        var pt = spPrev(t);
+        if (pt && spTight(pt.nodeValue, v)) t.nodeValue = " " + v;
+      }
+    } catch (e) { /* 体裁の仕上げ。失敗しても本体を壊さない */ }
   }
   var ATTRS = ["placeholder", "title", "aria-label"];
   function translateAttrs(el) {
@@ -1640,14 +2209,15 @@
       var v = el.getAttribute && el.getAttribute(ATTRS[a]);
       if (v && /[ぁ-んァ-ヶ一-龥]/.test(v)) {
         var r = tr(v.trim());
-        if (r !== null) el.setAttribute(ATTRS[a], r);
-      }
+        if (r !== null && (packSettled || !notDone(v.trim(), r))) el.setAttribute(ATTRS[a], localPunct(r, true)); // v104.4: 半端な訳はパックが届くまで当てない
+        else if (r === null && packFinal() && punctNeeded(v)) { var fa = localPunct(v, true); if (fa !== v) el.setAttribute(ATTRS[a], fa); }
+      } else if (v && packFinal() && punctNeeded(v)) { var fb = localPunct(v, true); if (fb !== v) el.setAttribute(ATTRS[a], fb); } // v104.4: 日本語の約物だけが残っている説明文
     }
   }
   function walk(root) {
     if (appLang === "ja" || !root) return;
     try {
-      if (root.nodeType === 3) { translateTextNode(root); return; }
+      if (root.nodeType === 3) { translateTextNode(root); spaceBoundaries(root); return; }
       if (root.nodeType !== 1 && root.nodeType !== 9 && root.nodeType !== 11) return;
       var w = document.createTreeWalker(root, NodeFilter.SHOW_TEXT, null);
       var n;
@@ -1655,6 +2225,7 @@
       if (root.nodeType === 1) translateAttrs(root);
       var els = root.querySelectorAll ? root.querySelectorAll("[placeholder],[title],[aria-label]") : [];
       for (var i = 0; i < els.length; i++) translateAttrs(els[i]);
+      spaceBoundaries(root);
     } catch (e) { /* 翻訳は付加機能。失敗しても本体を壊さない */ }
   }
   function startObserver() {
@@ -1681,9 +2252,12 @@
     // v104.1(総点検): 模擬の実データを入れた画面を実際のブラウザで総当たりした結果、従来の文面
     //   (「分析や舞台裏のページまで、すべてあなたの言語で」)は言い過ぎだった。保存済みの日本語の文
     //   (毎日の自己点検の質問と答え・学習の記録・反省・一部のクラブ名や選手名)が多く残る。残る範囲を正直に書く。
-    en: "Menus, buttons, predictions and most explanations are shown in your language. Known exceptions that may still appear in Japanese: some club and player names, the daily self-check questions and answers, learning logs and reflections, parts of the detailed player analysis and the daily report, stored knowledge quoted in the AI chat's details, the app name on your home screen, and the /match share pages.",
-    zh: "菜单、按钮、预测和大部分说明会以你选择的语言显示。已知仍可能以日语显示的部分: 部分俱乐部名和球员名、每日自检的问题与回答、学习日志与反思、球员详细分析和每日报告的一部分、AI问答详情中引用的已存知识、主屏幕上的应用名称,以及 /match 分享页。",
-    es: "Los menús, botones, predicciones y la mayoría de las explicaciones se muestran en tu idioma. Excepciones conocidas que aún pueden aparecer en japonés: algunos nombres de clubes y jugadores, las preguntas y respuestas diarias de autocomprobación, los registros de aprendizaje y las reflexiones, partes del análisis detallado de jugadores y del informe diario, el conocimiento guardado que se cita en los detalles del chat de IA, el nombre de la app en tu pantalla de inicio y las páginas /match.",
+    // v104.4(多言語の総仕上げ): 訳の無かった文(学習の記録・舞台裏の説明など約1,200件)に訳を入れ、試合ページも4言語にした。
+    //   実ブラウザの総当たり(3言語 × PC・スマホ・異常時)で、日本語が残るのは下の3つだけになったことを確かめた。残るものだけを書く。
+    //   ホーム画面のアプリ名は、言語ごとのマニフェストを置いたので、「この言語を選ぶ前に追加した場合」だけになった。
+    en: "Menus, buttons, predictions, explanations and the learning records are shown in your language. What can still appear in Japanese: text the AI itself wrote and saved in Japanese (its daily views and conclusions — shown with a note that it is the original), some older saved records and raw technical log lines, and the app name on your home screen if you added it before choosing this language.",
+    zh: "菜单、按钮、预测、说明和学习记录都会以你选择的语言显示。仍可能以日语出现的有: AI自己用日语写下并保存的文字(每日看法与结论,会注明是日语原文)、部分较早保存的记录和原始技术日志,以及主屏幕上的应用名称(如果是在选择此语言之前添加的)。",
+    es: "Los menús, botones, predicciones, explicaciones y registros de aprendizaje se muestran en tu idioma. Lo que aún puede aparecer en japonés: los textos que la propia IA escribió y guardó en japonés (sus opiniones y conclusiones diarias, mostradas con una nota de que son el original), algunos registros antiguos guardados y líneas técnicas sin procesar, y el nombre de la app en tu pantalla de inicio si la añadiste antes de elegir este idioma.",
   };
   function applyLangChoice(lang, wasFirst) {
     try { localStorage.setItem("appLang", lang); } catch (e) {}
@@ -1691,10 +2265,32 @@
     var modal = document.getElementById("langModal");
     if (modal && modal.parentNode) modal.parentNode.removeChild(modal);
     if (lang === prev) { syncLangButton(); return; }
+    var savedOk = false;
+    try { savedOk = localStorage.getItem("appLang") === lang; } catch (eSv) { savedOk = false; }
+    if (savedOk) {
+      // v104.4: 選択を保存できたら、読み込み直して最初からその言語で描く
+      try { location.reload(); return; } catch (eRl) {}
+    }
+    // v104.4: ここに来るのは、選んだ言語を保存できなかったとき(サイトのデータの保存を止めているブラウザなど)。
+    //   選んだ言語を URL(?lang=)に入れて開き直す。これまでは「その場で置き換える」だったが、日本語の画面のために作った形
+    //   (1つの文字のかたまりにまとめた一覧・途中で切った引用)は訳せないので、日本語のまま残った。別の言語へ続けて切り替えると、
+    //   読み込み直しで日本語に戻ってもいた。開き直せば、最初からその言語で描くので、保存できる環境と同じ画面になる。
+    //   (古い選択だけが読める状態=保存先がいっぱい、などのときは、その古い選択が URL より優先されてしまうので、消しておく)
+    try { localStorage.removeItem("appLang"); } catch (eRm) {}
+    try {
+      var uNav = new URL(String(location.href));
+      uNav.searchParams.delete("lang");
+      if (lang !== "ja") uNav.searchParams.set("lang", lang);
+      if (uNav.toString() !== String(location.href)) { location.replace(uNav.toString()); return; }
+    } catch (eNav) {}
     if (prev === "ja") {
-      // 画面はまだ日本語のまま → その場で置き換えれば良い(再読込不要)
+      // URL を作れない古い環境: 画面はまだ日本語のまま → その場で置き換える(その場限り)
       appLang = lang;
       try { window.appLang = lang; } catch (e) {}
+      // v104.4: 訳しきれたかの判定を、選んだ言語に合わせ直す(以前はページを開いたときの言語のままだった)
+      JA_LEFT_RE = appLang === "zh" ? /[ぁ-んァ-ヶ]/ : /[ぁ-んァ-ヶ一-龥]/;
+      JA_COUNT_RE = new RegExp(JA_LEFT_RE.source, "g");
+      memoReset();
       applyToWholePage();
       syncLangButton();
     } else {
@@ -1754,9 +2350,26 @@
   function applyToWholePage() {
     if (appLang === "ja") return;
     try {
+      memoReset(); memoOn = true; // v104.4: ここから訳を覚える(名前の対応表を持つ本体のスクリプトが読み込まれたあと)
       document.documentElement.lang = appLang === "zh" ? "zh-CN" : appLang;
+      // v104.4: ホーム画面に追加したときのアプリ名・説明も、選んだ言語にする(言語ごとのマニフェスト。日本語は従来のまま)
+      try {
+        var mfLink = document.querySelector('link[rel="manifest"]');
+        if (mfLink && /^(en|zh|es)$/.test(appLang)) mfLink.setAttribute("href", "/manifest." + appLang + ".webmanifest");
+      } catch (eMf) {}
       var tt = tr(String(document.title || "").trim());
-      if (tt) document.title = tt;
+      if (tt) document.title = localPunct(tt, true);
+      // v104.4: ページの説明文も、選んだ言語にする(訳しきれたものだけ差し替える)
+      try {
+        var metaSel = ['meta[name="description"]', 'meta[property="og:title"]', 'meta[property="og:description"]', 'meta[property="og:site_name"]', 'meta[name="apple-mobile-web-app-title"]', 'meta[name="application-name"]'];
+        for (var mi = 0; mi < metaSel.length; mi++) {
+          var mEl = document.querySelector(metaSel[mi]);
+          if (!mEl) continue;
+          var mv = String(mEl.getAttribute("content") || "").trim();
+          var mTr = mv ? tr(mv) : null;
+          if (mTr && !notDone(mv, mTr)) mEl.setAttribute("content", localPunct(mTr, true));
+        }
+      } catch (eMeta) {}
       // v104.3: 見出しやボタンの頭の飾りの絵文字は、画面の上だけ <span class="emo"> に包んで隠している(文字列は変えていない)。
       //   日本語のまま開いてから言語を切り替えたときは、いったん元の文字へ戻してから訳す(辞書の見出しは絵文字つきのため)。
       //   訳し終えたあと、隠す処理がもう一度動く(画面の変化を見張っている)。
@@ -1775,21 +2388,85 @@
   //   (seenを新品にする=一度見たノードでも、パックで訳せるようになった文を訳し直すため。
   //    既に翻訳済みのノードは原文が日本語でなくなっているので二重翻訳は起きない)
   var langPackRequested = false;
+  var packPatternsLoaded = false;
+  // v104.4: 言語パックの読み込みが済んだか(届いた・届かないが決まったか)。済むまでは、半端な訳を画面に当てない
+  var packSettled = false;
+  /** v104.4: 言語パックを取り込む。完全一致の対訳(これまでどおり)に加えて、「型」(__patterns)も持てる。
+   *   型は [日本語の型(⦿入り), その言語の訳($1〜)] の並び。画面に組み込みの型のあとに足す(= 組み込みの型が先に当たる)。 */
+  function applyPack(j) {
+    if (!j || typeof j !== "object") return;
+    XL = j;
+    var pats = j["__patterns"];
+    if (Array.isArray(pats) && !packPatternsLoaded && appLang !== "ja") {
+      packPatternsLoaded = true;
+      var col = 1 + ORDER[appLang];
+      for (var pi2 = 0; pi2 < pats.length; pi2++) {
+        var row = pats[pi2];
+        if (!row || typeof row[0] !== "string" || typeof row[1] !== "string" || !row[0] || !row[1]) continue;
+        var ent = [pat(row[0]), null, null, null];
+        ent[col] = row[1];
+        P.push(ent);
+      }
+      sortPatterns();
+    }
+    memoReset();
+  }
+  try {
+    window.__i18nApplyPack = applyPack; window.__i18nMemo = function (on) { memoReset(); memoOn = !!on; };
+    // 検査用: その文字列の訳が「半端な訳」で確定したか
+    window.__i18nHalf = function (s) { var o = tr(String(s == null ? "" : s).trim()); return o !== null && HALF !== null && HALF.get(String(s).trim()) === o; };
+    // 検査用(v104.4): その文字列に訳が見つかったか(訳が原文と同じ字になる場合も「見つかった」)
+    window.__i18nFound = function (s) { var x = String(s == null ? "" : s).trim(); return tr(x) !== null || zhAlready(x); };
+  } catch (eAP) {}
   function loadLangPack() {
     if (appLang === "ja" || langPackRequested) return;
     langPackRequested = true;
     try {
-      fetch("/i18n." + appLang + ".json?v=98", { cache: "force-cache" }) // v98: 版を上げてキャッシュを更新
-        .then(function (r) { return r && r.ok ? r.json() : null; })
-        .then(function (j) {
-          if (!j || typeof j !== "object") return;
-          XL = j;
-          seen = (typeof WeakSet === "function") ? new WeakSet() : null;
-          try { if (typeof window.__vzRestoreEmoji === "function") window.__vzRestoreEmoji(document.body); } catch (eR) {} // v104.3: 上と同じ
-          walk(document.body);
-        })
-        .catch(function () { /* パックはローカル起動(file://)等では無い。無くても短文辞書は生きている */ });
-    } catch (e) {}
+      var settle = function (j) {
+        if (j && typeof j === "object") applyPack(j);
+        packSettled = true;
+        seen = (typeof WeakSet === "function") ? new WeakSet() : null;
+        try { if (typeof window.__vzRestoreEmoji === "function") window.__vzRestoreEmoji(document.body); } catch (eR) {} // v104.3: 上と同じ
+        walk(document.body);
+      };
+      // v104.4: パックが届かなかったとき(回数制限の 429・通信の一時的な失敗・サーバーの再起動中)は、間をおいて取り直す。
+      //   以前は1回失敗すると、そのページを開いている間は二度と取りに行かず、パックにしか訳の無い文
+      //   (用語集・舞台裏の説明・学習の記録など)が日本語のまま残り続けていた。
+      //   取り直している間は、半端な訳を画面に当てずに待つ(届いたら全体を訳し直す)。最後まで届かなければ、
+      //   画面に組み込みの辞書だけで訳せる所まで訳す。オフラインと分かっているときは待たずに訳し、あとで取り直す。
+      var RETRY_MS = [1500, 4000, 10000, 25000];
+      var attempt = 0;
+      var tryLoad = function () {
+        var finished = false;
+        var fail = function () {
+          if (finished) return;
+          finished = true;
+          window.__i18nPackState = "retrying";
+          var offline = false;
+          try { offline = (typeof navigator === "object" && navigator && navigator.onLine === false); } catch (eN) {}
+          if (attempt < RETRY_MS.length) {
+            if (offline && !packSettled) { try { settle(null); } catch (eS0) {} }
+            var tm = setTimeout(tryLoad, RETRY_MS[attempt++]);
+            if (tm && typeof tm.unref === "function") tm.unref(); // 検査用の環境(Node)で、待ち時間のためにプロセスを止めない
+          } else {
+            window.__i18nPackState = "failed";
+            if (!packSettled) { try { settle(null); } catch (eS) {} }
+          }
+        };
+        try {
+          // 1回目は端末のキャッシュを優先(版の指定 ?v= が同じなら通信しない)。取り直しでは、失敗の応答を使い回さない
+          fetch("/i18n." + appLang + ".json?v=1044", { cache: attempt === 0 ? "force-cache" : "no-cache" }) // v104.4: 版を上げてキャッシュを更新(舞台裏の文の訳と型を追加)
+            .then(function (r) { return r && r.ok ? r.json() : null; })
+            .then(function (j) {
+              if (j && typeof j === "object") { finished = true; window.__i18nPackState = "loaded"; settle(j); }
+              else fail();
+            })
+            .catch(function () { fail(); });
+        } catch (eF) { fail(); }
+      };
+      window.__i18nPackState = "loading";
+      tryLoad();
+    } catch (e) { packSettled = true; }
   }
   function storageOk() {
     // 保存できない環境(プライベートモード等)では初回モーダルを出さない。
@@ -1802,7 +2479,8 @@
       var sel = document.getElementById("langSwitchSel");
       if (sel) sel.addEventListener("change", function () { applyLangChoice(sel.value, false); });
       applyToWholePage();
-      if (!window.appLangIsSet && storageOk()) showLangModal(true);
+      // v104.4: URL の言語で開いたとき(試合ページから来た人)は、言語が分かっているので、選ぶ窓は出さない
+      if (!window.appLangIsSet && appLangFromUrl === null && storageOk()) showLangModal(true);
     } catch (e) {}
   }
   /* ==== ここから対訳辞書(add: 完全一致 / P.push: 変数入りの型) ==== */
@@ -2323,7 +3001,8 @@
     var esc = t.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
     var re = new RegExp("^" + esc.replace(/⦿/g, "(.*?)") + "$");
     var lit = t.split("⦿");
-    if (lit.length === 1 || LINE_BREAK_RE.test(t)) return re; // スロット無し・改行入りの型は従来どおり
+    // v104.4: 固定部分の長さ(型を「具体的なもの」から順に当てるための目安。sortPatterns が使う)
+    if (lit.length === 1 || LINE_BREAK_RE.test(t)) { re.litLen = t.replace(/⦿/g, "").length; return re; } // スロット無し・改行入りの型は従来どおり
     var first = lit[0], last = lit[lit.length - 1], mid = lit.slice(1, -1), minLen = 0;
     for (var li = 0; li < lit.length; li++) minLen += lit[li].length;
     // v104.1(総点検・第2回): 「値+単位」の形の短い型(スロットで始まり、固定部分の日本語が3文字以下:
@@ -2331,9 +3010,30 @@
     //   スロットに文や項目の並びが入るときは当てはめない(tr の slotsAtomic)。
     //   「共通点: ⦿。」「理由: ⦿」のような見出しで始まる型は、スロットに文や並びが入るのが普通なので対象外。
     var jaLit = t.match(/[ぁ-んァ-ヶ一-龥]/g);
+    // v104.4: 型の印を増やした。
+    //   startSlot … 値で始まる型。最初の値に「飾り+文字」「札・括弧つきの文字」「見出し: 」が入るときは当てない(tr 側で判定)
+    //   edgeLit   … 値で始まり、固定部分の日本語が4〜8文字の型(「⦿を軽視した」など)。最初の値が並びのときは当てない
+    //   endLit    … 値で終わる短い型(「リーグ⦿」など)。最後の値が並びのときは当てない。
+    //               直前の固定部分が区切り(: 、 。 ・ 空白 括弧 など)で終わるものは、見出しの型(「理由: ⦿」)なので対象外
+    //   litLen    … 固定部分の長さ(具体的な型から先に当てるための目安)
+    var jaN = jaLit ? jaLit.length : 0;
+    var startsSlot = t.charAt(0) === "⦿", endsSlot = t.charAt(t.length - 1) === "⦿";
+    var lastLitBefore = endsSlot ? lit[lit.length - 2] : "";
     return {
       source: re.source,
-      shortLit: t.charAt(0) === "⦿" && (!jaLit || jaLit.length <= 3),
+      shortLit: startsSlot && jaN <= 3,
+      // v104.4: 数え方の型(値+単位1つ)。値が言葉(「評価」「改善」)のときは当てない(tr 側で判定)
+      counter: /^\u29bf(?:\u4f4d|\u4eba|\u4ef6|\u6b73|\u8a66\u5408|\u5206|\u70b9|\u672c|\u56de|\u679a|\u9805\u76ee|\u554f|\u5f97\u70b9|\u30a2\u30b7\u30b9\u30c8|\u6226|\u30b4\u30fc\u30eb|\u30af\u30e9\u30d6)$/.test(t),
+      edgeLit: startsSlot && jaN >= 4 && jaN <= 8,
+      startSlot: startsSlot,
+      endLit: endsSlot && jaN <= 4 && !!lastLitBefore && !/[:：、。・\s(（「『\/→=＝]$/.test(lastLitBefore),
+      litLen: minLen,
+      // v104.4: 値を左から最長で切る形(値が2つ以上ある型だけ)。最短の切り方で値が訳せなかったときに tr が使う
+      execAlt: lit.length >= 3 ? function (s) {
+        if (s.length > 600) return null;
+        if (!this.reAlt) this.reAlt = new RegExp("^" + esc.replace(/⦿/g, "(.*)") + "$");
+        return this.reAlt.exec(s);
+      } : null,
       exec: function (s) {
         if (s.length < minLen) return null;
         if (first && s.lastIndexOf(first, 0) !== 0) return null;
@@ -2585,8 +3285,8 @@
     "⚖️ 他の選手と比較する": ["⚖️ Compare with other players", "⚖️ 与其他球员比较", "⚖️ Comparar con otros jugadores"],
     "重みの更新ごとの変化(新しい順・平均)": ["Change per weight update (newest first, averages)", "每次权重更新带来的变化(由新到旧・平均值)", "Cambio por cada actualización de pesos (más reciente primero, promedios)"],
     "対象の試合数": ["Matches compared", "对比的比赛数", "Partidos comparados"],
-    "ホーム勝率": ["Home win rate", "主胜率", "Victoria local"],
-    "アウェイ勝率": ["Away win rate", "客胜率", "Victoria visitante"],
+    "ホーム勝率": ["Home win rate", "主胜率", "Victorias como local (%)"],
+    "アウェイ勝率": ["Away win rate", "客胜率", "Victorias como visitante (%)"],
     "期待得点(合計)": ["Expected goals (total)", "预期进球(合计)", "Goles esperados (total)"],
     "予測の自信": ["Prediction confidence", "预测的自信度", "Confianza de la predicción"],
     "⚖️ 重みの変更が予測に与えた影響": ["⚖️ How weight changes affected predictions", "⚖️ 权重变更对预测的影响", "⚖️ Efecto de los cambios de pesos en las predicciones"],
@@ -2848,7 +3548,7 @@
     "セットプレーの名手": ["Set-piece specialist", "定位球大师", "Especialista a balón parado"],
     "セットプレーの流れ・審判の判定・スタメン発表直前の変更など、現在のモデルが数値化していない要因が結果に影響した可能性があります。": ["Factors the current model doesn't quantify — set-piece sequences, refereeing calls, late line-up changes — may have influenced the result.", "定位球攻防、裁判判罚、首发公布前的临时变动等当前模型未量化的因素,可能影响了结果。", "Factores que el modelo aún no cuantifica — jugadas de balón parado, decisiones arbitrales, cambios de última hora en el once — pudieron influir en el resultado."],
     "セットプレーの精度": ["Set-piece accuracy", "定位球精度", "Precisión a balón parado"],
-    "セットプレー・スタメン発表・審判の判定など、現在のモデルが数値化していない要因の影響": ["Impact of factors the current model doesn't quantify (set pieces, line-up news, refereeing calls, etc.)", "定位球、首发公布、裁判判罚等当前模型未量化因素的影响", "Impacto de factores no cuantificados por el modelo (balón parado, onces, arbitraje, etc.)"],
+    "セットプレー・スタメン発表・審判の判定など、現在のモデルが数値化していない要因の影響": ["the impact of factors the current model doesn't quantify (set pieces, line-up news, refereeing calls, etc.)", "定位球、首发公布、裁判判罚等当前模型未量化因素的影响", "el impacto de factores no cuantificados por el modelo (balón parado, onces, arbitraje, etc.)"],
     "セリエA": ["Serie A", "意甲", "Serie A"],
     "セリエA(イタリア)": ["Serie A (Italy)", "意甲(意大利)", "Serie A (Italia)"],
     "セリエA優勝 複数回(インテル時代)": ["Multiple Serie A titles (with Inter)", "多次意甲冠军(效力国际米兰时期)", "Varias Series A (con el Inter)"],
@@ -4054,7 +4754,7 @@
     ["※このストーリー予想はAI確信度⦿%の展開予想の\"読み解き\"であり、実際の試合展開を保証するものではありません。", "* This story preview is a \"reading\" of the projected flow at $1% AI confidence — it does not guarantee how the match will actually unfold.", "※这一剧情预想是AI置信度$1%的走势解读,并不保证实际比赛进程。", "* Esta previa narrativa es una «lectura» del desarrollo proyectado con un $1 % de confianza de la IA; no garantiza cómo irá realmente el partido."],
     ["UEFAクラブランキング: 約⦿位(2025年時点の係数に基づくスナップショット。最新の公式順位ではありません)", "UEFA club ranking: about $1 (a snapshot based on 2025 coefficients, not the latest official ranking)", "UEFA俱乐部排名: 约第$1位(基于2025年系数的快照,并非最新官方排名)", "Ranking UEFA de clubes: aprox. $1.º (instantánea con coeficientes de 2025, no el ranking oficial más reciente)"],
     ["⦿歳は全盛期を迎えている、あるいは全盛期を終えつつある年代です。現在からここ数年が全盛期に近いと考えられます。", "At $1, a player is in — or just moving past — the peak years. The peak is likely around now and the next few years behind it.", "$1岁正处于巅峰期、或正走出巅峰期的年龄段。目前到前几年应是最接近巅峰的时期。", "A los $1 años, un jugador está en sus años cumbre o saliendo de ellos. Su mejor nivel probablemente sea ahora o quedó muy poco atrás."],
-    ["🔮 新規予測: ⦿件 ・ ✅ 答え合わせ: ⦿件(累計⦿件) ・\n      📡 API使用: ⦿/⦿件⦿", "🔮 New predictions: $1 ・ ✅ Verified: $2 (total $3) ・\n      📡 API used: $4/$5$6", "🔮 新预测: $1条 ・ ✅ 已核对: $2条(累计$3条) ・\n      📡 API使用: $4/$5次$6", "🔮 Predicciones nuevas: $1 ・ ✅ Verificadas: $2 (total $3) ・\n      📡 API usada: $4/$5$6"],
+    ["🔮 新規予測: ⦿件 ・ ✅ 答え合わせ: ⦿件(累計⦿件) ・\n      📡 API使用: ⦿/⦿件⦿", "🔮 New predictions: $1 ・ ✅ Verified: $2 (total $3) ・\n      📡 API used: $4/$5 $6", "🔮 新预测: $1条 ・ ✅ 已核对: $2条(累计$3条) ・\n      📡 API使用: $4/$5次$6", "🔮 Predicciones nuevas: $1 ・ ✅ Verificadas: $2 (total $3) ・\n      📡 API usada: $4/$5 $6"],
     ["検証用の過去試合が⦿件で、引き分け帯の探索に必要な300件に達していません(それまで既定値±⦿で判定します)。", "Only $1 past matches are available for validation, below the 300 needed to search the draw band (until then the default ±$2 is used).", "可用于验证的历史比赛只有$1场,未达到平局区间探索所需的300场(在此之前按默认值±$2判定)。", "Solo hay $1 partidos pasados para validar, por debajo de los 300 necesarios para explorar la banda de empate (hasta entonces se usa el valor por defecto ±$2)."],
     ["⦿が⦿代表でプレーする場合、AI分析では⦿⦿タイプとして「⦿」を志向するチームとの相性が良いと推定されます。", "If $1 plays for the $2 national team, the AI sees a $3$4 type who should suit sides that favour \"$5\".", "若$1为$2国家队出场,AI分析认为其作为$3$4类型,与追求「$5」的球队契合度较高。", "Si $1 juega con la selección de $2, la IA lo ve como un perfil $3$4 que encaja en equipos que buscan «$5»."],
     ["⦿歳は選手として伸び盛り〜全盛期に差し掛かる年代とされ、現在の評価付近が全盛期に近いとAIは推定しています。", "At $1, a player is between the growth phase and the peak; the AI estimates the current level is close to the peak.", "$1岁被视为从上升期迈向巅峰期的年龄段;AI推定目前的评价已接近巅峰水平。", "A los $1 años, un jugador está entre la fase de crecimiento y la cumbre; la IA estima que su nivel actual está cerca del máximo."],
@@ -4320,7 +5020,7 @@
     ["⦿について新しい実データが入りました", "New real data arrived for $1", "$1有新的实际数据进账", "Llegaron datos reales nuevos de $1"],
     ["指標の読み出しに失敗しました(⦿)。", "Failed to read the metrics ($1).", "读取指标失败($1)。", "Fallo al leer las métricas ($1)."],
     ["直近フォームスコア(得失点差): ⦿", "Recent form score (goal difference): $1", "近期状态分(净胜球): $1", "Forma reciente (diferencia de goles): $1"],
-    ["⦿を⦿→⦿へ変更(⦿日後に効果測定)", "Changed $1 from $2 to $3 (impact measured in $4 days)", "已将$1从$2改为$3($4天后测量效果)", "Se cambió $1 de $2 a $3 (efecto medido en $4 días)"],
+    ["⦿を⦿→⦿へ変更(⦿日後に効果測定)", "Changed the $1 from $2 to $3 (impact measured in $4 days)", "已将$1从$2改为$3($4天后测量效果)", "Se cambió el $1 de $2 a $3 (efecto medido en $4 días)"],
     ["以前(⦿)は「⦿」と考えていました。", "Previously ($1) the view was \"$2\".", "之前($1)的看法是「$2」。", "Antes ($1) la visión era «$2»."],
     ["直近⦿試合連続で「⦿」が続いている。", "\"$2\" has now continued for $1 straight matches.", "最近连续$1场持续出现「$2」。", "«$2» se ha repetido en los últimos $1 partidos seguidos."],
     ["→ 最も根拠が強い観点は「⦿」です。", "→ The best-supported view is \"$1\".", "→ 依据最强的观点是「$1」。", "→ La visión mejor fundamentada es «$1»."],
@@ -4709,9 +5409,9 @@
     "未取得のため考慮していないデータ": ["Not fetched, so not considered", "未获取因而未考虑的数据", "No obtenidos, por lo que no se consideran"],
     "(旧い記録のため、欠けていたデータの有無は分かりません)": ["(older record: whether any data was missing is unknown)", "(较早的记录:无法得知是否缺少数据)", "(registro antiguo: no se sabe si faltaron datos)"],
     "主力選手の評価点(今季の実測平均)": ["Core-player rating (this season's measured average)", "主力球员评分(本赛季实测平均)", "Valoración de titulares (media medida de esta temporada)"],
-    "予想時にデータが足りなかった": ["Data was missing at prediction time", "预测时数据不足", "Faltaban datos al predecir"],
-    "主力選手の評価点を重視しすぎた": ["Over-weighted core-player ratings", "过度重视主力球员评分", "Sobreponderó la valoración de titulares"],
-    "主力選手の評価点を軽視した": ["Under-weighted core-player ratings", "轻视了主力球员评分", "Infraponderó la valoración de titulares"],
+    "予想時にデータが足りなかった": ["data was missing at prediction time", "预测时数据不足", "faltaban datos al predecir"],
+    "主力選手の評価点を重視しすぎた": ["over-weighted core-player ratings", "过度重视了主力球员评分", "sobreponderó la valoración de titulares"],
+    "主力選手の評価点を軽視した": ["under-weighted core-player ratings", "低估了主力球员评分", "infraponderó la valoración de titulares"],
     "データ不足の解消": ["Fix missing data", "弥补数据不足", "Resolver datos faltantes"],
     "人": ["", "人", ""],
     "キックオフ": ["Kick-off", "开球", "Inicio"],
@@ -4878,7 +5578,7 @@
     "確信": ["high confidence", "把握大", "confianza alta"],
     "有力": ["strong", "有把握", "sólido"],
     "やや優勢": ["slight edge", "略占优", "ligera ventaja"],
-    "見送り": ["Pass", "观望", "Incierto"],
+    "見送り": ["Low confidence", "信心不足", "Poca confianza"],
     "自信が低い試合です(当たる見込みが5割未満)": ["a low-confidence match (less than a 50% chance of being right)", "信心较低的比赛(命中把握不到五成)", "partido de baja confianza (menos del 50 % de acierto esperado)"],
     "このランクの実績": ["Track record of this rank", "该等级的实际战绩", "Historial de este nivel"],
     "このランクの実績はまだ集計中です": ["the track record of this rank is still being compiled", "该等级的战绩仍在统计中", "el historial de este nivel aún se está recopilando"],
@@ -4889,7 +5589,7 @@
     "自信ランク別の成績": ["Results by confidence rank", "各信心等级的战绩", "Resultados por nivel de confianza"],
     "ランク": ["Rank", "等级", "Nivel"],
     "ランク別の実績は、次回の毎日の学習のあとから表示されます。": ["Results by rank will appear after the next daily learning run.", "各等级的战绩将在下一次每日学习之后显示。", "Los resultados por nivel aparecerán tras el próximo aprendizaje diario."],
-    "ランクは予想カードに出している自信の数字で決めています。対象は公式戦で、AIが学習している大会の試合だけです。「見送り」は予想をやめる印ではなく、自信が低いことを正直に伝える印です。": ["Ranks are decided by the confidence figure shown on the prediction card. Only competitive matches in competitions the AI has learned are ranked. \"Pass\" does not mean the AI stops predicting — it is an honest sign that confidence is low.", "等级由预测卡片上显示的信心数字决定。仅对AI已学习赛事中的正式比赛评级。「观望」并不表示停止预测,而是如实告知信心较低。", "Los niveles se deciden con la cifra de confianza que muestra la tarjeta. Solo se clasifican partidos oficiales de competiciones que la IA ha aprendido. «Incierto» no significa que la IA deje de predecir: es una señal honesta de que la confianza es baja."],
+    "ランクは予想カードに出している自信の数字で決めています。対象は公式戦で、AIが学習している大会の試合だけです。「見送り」は予想をやめる印ではなく、自信が低いことを正直に伝える印です。": ["Ranks are decided by the confidence figure shown on the prediction card. Only competitive matches in competitions the AI has learned are ranked. \"Low confidence\" does not mean the AI stops predicting — it is an honest sign that confidence is low.", "等级由预测卡片上显示的信心数字决定。仅对AI已学习赛事中的正式比赛评级。「信心不足」并不表示停止预测,而是如实告知信心较低。", "Los niveles se deciden con la cifra de confianza que muestra la tarjeta. Solo se clasifican partidos oficiales de competiciones que la IA ha aprendido. «Poca confianza» no significa que la IA deje de predecir: es una señal honesta de que la confianza es baja."],
     // 「🧰 AIが確認したデータ」の各項目(道具の名前・取得できなかったとき)と、聞き返しの「(候補:」
     "今日のAI予想": ["Today's AI predictions", "今日AI预测", "Predicciones de hoy"],
     "予想の詳細": ["Prediction details", "预测详情", "Detalles del pronóstico"],
@@ -4906,7 +5606,7 @@
   var RAWP8 = [
     ["⦿件中⦿件的中", "$2 hits out of $1", "$1场中命中$2场", "$2 aciertos de $1"],
     ["予想時の自信 ⦿%", "confidence when predicted: $1%", "预测当时的信心 $1%", "confianza al predecir: $1 %"],
-    ["S: 自信⦿%以上 / A: ⦿%以上 / B: ⦿%以上 / 見送り: ⦿%未満", "S: confidence $1%+ / A: $2%+ / B: $3%+ / Pass: under $4%", "S: 信心$1%以上 / A: $2%以上 / B: $3%以上 / 观望: 低于$4%", "S: confianza $1 %+ / A: $2 %+ / B: $3 %+ / Incierto: menos del $4 %"],
+    ["S: 自信⦿%以上 / A: ⦿%以上 / B: ⦿%以上 / 見送り: ⦿%未満", "S: confidence $1%+ / A: $2%+ / B: $3%+ / Low confidence: under $4%", "S: 信心$1%以上 / A: $2%以上 / B: $3%以上 / 信心不足: 低于$4%", "S: confianza $1 %+ / A: $2 %+ / B: $3 %+ / Poca confianza: menos del $4 %"],
     ["今日のAI予想: ⦿件(ランク⦿)", "Today's AI predictions: $1 (rank $2)", "今日AI预测: $1条(等级$2)", "Predicciones de hoy: $1 (nivel $2)"],
     ["今日のAI予想: ⦿件(ランク⦿)(次の試合)", "Today's AI predictions: $1 (rank $2, next matches)", "今日AI预测: $1条(等级$2・下一场)", "Predicciones de hoy: $1 (nivel $2, próximos partidos)"],
     ["「⦿」はどのクラブのことでしょうか?", "Which club do you mean by \"$1\"?", "「$1」指的是哪支球队?", "¿A qué club te refieres con \"$1\"?"],
@@ -5536,6 +6236,93 @@
     ["検証データでブレンド(w=⦿)が自前モデル単独を上回らなかったため、採用を見送りました(迷ったら現状維持)。", "On validation data the blend (w=$1) did not beat the AI's own model alone, so it was not adopted (when in doubt, keep the status quo).", "在验证数据上,混合(w=$1)未能胜过仅用自有模型,故暂不采用(拿不准时维持现状)。", "En los datos de validación la mezcla (w=$1) no superó al modelo propio solo, así que no se adoptó (ante la duda, se mantiene lo actual)."],
   ];
   for (var rp14 = 0; rp14 < RAWP14.length; rp14++) P.push([pat(RAWP14[rp14][0]), RAWP14[rp14][1], RAWP14[rp14][2], RAWP14[rp14][3]]);
+  /* ==== v104.4(2026年11月27日〜): 最初の画面に要る訳(画面に組み込み)。ほかの訳は言語パックに入れてある ==== */
+  //   言語パックは画面のあとから届く。届く前・届かなかったとき(通信の失敗・オフライン)でも、
+  //   最初に見える所(見出し・ボタン・予想カード・用語の説明)は訳して出せるように、ここに持つ。
+  add({
+    "外部の予測の実績": ["External prediction track record", "外部预测战绩", "Historial de la predicción externa"],
+    "外部の予測の正答率:": ["External prediction accuracy:", "外部预测正确率:", "Precisión de la predicción externa:"],
+    "外部の予測": ["External prediction", "外部预测", "Predicción externa"],
+    "📡 試合前の外部の予測(API-Football)の記録:": ["📡 External prediction (API-Football) recorded before the match:", "📡 赛前的外部预测(API-Football)记录:", "📡 Predicción externa (API-Football) registrada antes del partido:"],
+    ": これから記録を開始します。データが十分に集まり次第、ここに実際の予測正答率を表示します。": [": recording starts from now. Once enough data has been gathered, the actual prediction accuracy will be shown here.", ": 即将开始记录。数据积累足够后,将在此显示实际的预测正确率。", ": el registro empieza ahora. Cuando haya datos suficientes, aquí se mostrará la precisión real de las predicciones."],
+    ": いまは記録を読み出せませんでした(保存先との通信が一時的に不安定な可能性があります)。しばらくしてから再度お試しください。": [": the records could not be read right now (the connection to the storage may be temporarily unstable). Please try again in a little while.", ": 目前无法读取记录(与存储的通信可能暂时不稳定)。请稍后再试。", ": ahora mismo no se pudieron leer los registros (la conexión con el almacenamiento puede estar inestable). Inténtalo de nuevo en un rato."],
+    ": 学習エンジンの記録先(Upstash)が未設定のため、まだ表示できません。": [": this cannot be shown yet because the learning engine's storage (Upstash) is not configured.", ": 学习引擎的存储(Upstash)尚未配置,暂时无法显示。", ": aún no se puede mostrar porque el almacenamiento del motor de aprendizaje (Upstash) no está configurado."],
+    ": 学習エンジンはまだ一度も実行されていません。毎日決まった時間に実行されると、ここに実際の学習内容が表示されます。": [": the learning engine has not run yet. Once it runs at its daily scheduled time, what it actually learned will be shown here.", ": 学习引擎尚未运行过。每天在固定时间运行后,这里将显示实际的学习内容。", ": el motor de aprendizaje aún no se ha ejecutado. Cuando se ejecute a su hora diaria, aquí se mostrará lo que haya aprendido."],
+    "※「自社予測モデル」は、的中率カードの「詳しく見る」にある「外部の予測(API-Football)の記録」とは別の、このアプリ独自の予測モデルです。": ["* “Our own prediction model” is this app's own model, separate from the “record of an external predictor (API-Football)” under “See details” on the hit-rate card.", "※“自研预测模型”是本应用独有的预测模型,与命中率卡片“查看详情”中的“外部预测(API-Football)的记录”不同。", "* «Nuestro modelo de pronóstico» es el modelo propio de esta app, distinto del «historial de un predictor externo (API-Football)» que aparece en «Ver detalles» de la tarjeta de aciertos."],
+    "この学習結果(重み)は、毎日の「今日のAI予想」に実際に使われます。": ["These learned weights are actually used in each day's “Today's AI predictions”.", "这些学习结果(权重)会实际用于每天的“今日AI预测”。", "Estos pesos aprendidos se usan realmente en los «Pronósticos de la IA de hoy» de cada día."],
+    "※「今日追加した知識」はKnowledge Engine(事実/分析/意見を分離・重複排除・失効管理する知識ベース)に新規保存された件数です。": ["* “Knowledge added today” is the count newly saved to the Knowledge Engine (a knowledge base that separates facts/analysis/opinions, removes duplicates and manages expiry).", "※“今日新增知识”是新保存到Knowledge Engine(将事实/分析/观点分离、去重并管理失效的知识库)的数量。", "* «Conocimiento añadido hoy» es el número de elementos guardados por primera vez en el Knowledge Engine (una base de conocimiento que separa hechos/análisis/opiniones, elimina duplicados y gestiona la caducidad)."],
+    "実行": ["Done", "已执行", "Ejecutado"],
+    "提案": ["Proposal", "建议", "Propuesta"],
+    "📖 よく使われた知識:": ["📖 Most-used knowledge:", "📖 常用的知识:", "📖 Conocimiento más usado:"],
+    "(原文)": ["(original Japanese)", "(日语原文)", "(original en japonés)"],
+    "※ AIが書いた文章は、原文(日本語)のまま表示しています。": ["* Text written by the AI is shown in the original Japanese.", "※ AI撰写的文字以原文(日语)显示。", "* Los textos escritos por la IA se muestran en el japonés original."],
+    "🔰 初心者モード: ON": ["🔰 Beginner mode: ON", "🔰 新手模式: 开", "🔰 Modo principiante: ON"],
+    "🔰 初心者モード: OFF": ["🔰 Beginner mode: OFF", "🔰 新手模式: 关", "🔰 Modo principiante: OFF"],
+    "毎日学習して賢くなるサッカー分析AI。今日の試合のAI予想(勝敗・勝率・根拠)を毎朝自動生成し、結果と答え合わせして精度を公開しています。": ["A football analysis AI that learns every day. It generates AI predictions for today's matches (result, win probability and reasons) every morning, checks them against the results and publishes its accuracy.", "每天学习、不断变聪明的足球分析AI。每天早上自动生成今日比赛的AI预测(胜负・胜率・依据),并与赛果核对后公开精度。", "Una IA de análisis de fútbol que aprende cada día. Cada mañana genera pronósticos para los partidos de hoy (resultado, probabilidad y motivos), los comprueba con los resultados y publica su precisión."],
+    "AIが毎朝、今日の試合の勝敗と勝率を予想。試合後に必ず答え合わせをして、的中率・学習の成長を毎日公開しています。": ["Every morning the AI predicts the result and win probability of today's matches. After each match it always checks the answer, and it publishes its hit rate and learning progress every day.", "AI每天早上预测今日比赛的胜负和胜率。赛后必定核对结果,并每天公开命中率和学习的成长。", "Cada mañana la IA pronostica el resultado y la probabilidad de los partidos de hoy. Tras cada partido comprueba siempre el resultado y publica a diario su tasa de acierto y su progreso."],
+    "サッカー分析AI — 今日のAI予想": ["Football Analysis AI — today's AI predictions", "足球分析AI — 今日AI预测", "IA de Análisis de Fútbol — pronósticos de hoy"],
+    "AIサッカー分析": ["AI Football Analysis", "AI足球分析", "Análisis de fútbol con IA"],
+    "総合評価": ["Overall rating", "综合评价", "Valoración global"],
+    "タイプ": ["Type", "类型", "Tipo"],
+    "即戦力": ["Ready now", "即战力", "Listo para rendir ya"],
+    "ビッグクラブ向き": ["Big-club fit", "适合豪门", "Para un club grande"],
+    "育成向き": ["Development fit", "适合培养", "Para desarrollar"],
+    "#サッカー分析AI": ["#FootballAnalysisAI", "#足球分析AI", "#IAdeFutbol"],
+    "【AIの現在の見解】": ["[AI's current view]", "【AI当前的看法】", "[Opinión actual de la IA]"],
+    "【AI見解・戦術/得点失点パターン】": ["[AI view — tactics / scoring and conceding patterns]", "【AI看法・战术/进球失球模式】", "[Opinión de la IA — táctica / patrones de goles a favor y en contra]"],
+    "【AIによる推定・戦術傾向】": ["[AI estimate — tactical tendencies]", "【AI推测・战术倾向】", "[Estimación de la IA — tendencias tácticas]"],
+    "【AIによる推定・プレースタイル】": ["[AI estimate — playing style]", "【AI推测・踢球风格】", "[Estimación de la IA — estilo de juego]"],
+    "【AIの結論】": ["[AI's conclusion]", "【AI的结论】", "[Conclusión de la IA]"],
+    "自信なし": ["Low confidence", "信心不足", "Poca confianza"],
+    "【AIによる推定】": ["[AI estimate]", "【AI推测】", "[Estimación de la IA]"],
+  });
+  var RAWP1044 = [
+    ["⦿ ⦿ vs ⦿ — 外部の予測:⦿ / 結果:⦿", "$1 $2 vs $3 — External prediction: $4 / Result: $5", "$1 $2 vs $3 — 外部预测:$4 / 结果:$5", "$1 $2 vs $3 — Predicción externa: $4 / Resultado: $5"],
+    ["外部の予測の正答率: ⦿%", "External prediction accuracy: $1%", "外部预测正确率: $1%", "Precisión de la predicción externa: $1 %"],
+    ["▸ AIがこれを学ぶべきと判断した理由: ⦿", "▸ Why the AI judged this worth learning: $1", "▸ AI判断应当学习这一点的理由: $1", "▸ Por qué la IA consideró que debía aprender esto: $1"],
+    ["本日の記録 ⦿件の内訳(うち実際に取得できなかったもの ⦿件)", "Breakdown of today's $1 records (of which $2 could not actually be obtained)", "今日$1条记录的明细(其中实际未能获取的有$2条)", "Desglose de los $1 registros de hoy (de ellos, $2 no se pudieron obtener realmente)"],
+    ["ℹ️ 現在のデータソースでは更新できない項目(⦿種類)と、その理由を見る", "ℹ️ See the items that cannot be updated with the current data source ($1 kinds), and why", "ℹ️ 查看当前数据源无法更新的项目($1种)及其原因", "ℹ️ Ver los datos que no se pueden actualizar con la fuente actual ($1 tipos) y el motivo"],
+    ["🔁 今日は取得できなかったが明日再試行する項目(⦿件)を見る", "🔁 See the items that could not be obtained today and will be retried tomorrow ($1)", "🔁 查看今日未能获取、明日将重试的项目($1条)", "🔁 Ver los datos que hoy no se pudieron obtener y se reintentarán mañana ($1)"],
+    ["✅ 直近うまくいっている判断基準(本日⦿件の的中を分析):", "✅ Criteria working well recently ($1 hits analysed today):", "✅ 近期行之有效的判断标准(今日分析了$1条命中):", "✅ Criterios que están funcionando bien últimamente ($1 aciertos analizados hoy):"],
+    ["/ ⦿件(うち⦿件は利用者の操作用に確保)。日次学習に使える残り: ⦿件。", "/ $1 (of which $2 are reserved for user actions). Remaining for the daily learning: $3.", "/ $1次(其中$2次为用户操作预留)。每日学习可用的余量: $3次。", "/ $1 (de ellas, $2 reservadas para las acciones de los usuarios). Disponibles para el aprendizaje diario: $3."],
+    ["/⦿クラブ(追跡対象) ・ 👤 選手更新:", "/$1 clubs (tracked) ・ 👤 Players updated:", "/$1家俱乐部(跟踪对象) ・ 👤 球员更新:", "/$1 clubes (seguidos) ・ 👤 Jugadores actualizados:"],
+    ["📌 明日の改善: ⦿", "📌 Improvement for tomorrow: $1", "📌 明日的改进: $1", "📌 Mejora para mañana: $1"],
+    ["直近7日 的中率⦿%(⦿件)", "Last 7 days: hit rate $1% ($2)", "最近7天 命中率$1%($2场)", "Últimos 7 días: acierto $1 % ($2)"],
+    ["直近7日 ⦿%(⦿件)", "Last 7 days: $1% ($2)", "最近7天 $1%($2场)", "Últimos 7 días: $1 % ($2)"],
+    ["直近30日 ⦿%(⦿件)", "Last 30 days: $1% ($2)", "最近30天 $1%($2场)", "Últimos 30 días: $1 % ($2)"],
+    ["⦿: 基礎点⦿点", "$1: base score $2", "$1: 基础分$2分", "$1: puntuación base $2"],
+    ["API-Football(契約中の実データソース): 基礎点⦿点", "API-Football (the subscribed real-data source): base score $1", "API-Football(已订阅的真实数据源): 基础分$1分", "API-Football (la fuente de datos reales contratada): puntuación base $1"],
+    ["API-Footballの実データ(毎日の学習で事前蓄積): 基礎点⦿点", "Real data from API-Football (accumulated in advance by the daily learning): base score $1", "API-Football的真实数据(由每日学习预先积累): 基础分$1分", "Datos reales de API-Football (acumulados de antemano por el aprendizaje diario): puntuación base $1"],
+    ["実データからの機械計算値: 基礎点⦿点", "Values computed mechanically from real data: base score $1", "由真实数据机械计算的值: 基础分$1分", "Valores calculados mecánicamente a partir de datos reales: puntuación base $1"],
+    ["公式サイト: 基礎点⦿点", "Official website: base score $1", "官方网站: 基础分$1分", "Sitio oficial: puntuación base $1"],
+    ["静的スナップショット(定期更新されない): 基礎点⦿点", "Static snapshot (not updated regularly): base score $1", "静态快照(不定期更新): 基础分$1分", "Instantánea estática (no se actualiza periódicamente): puntuación base $1"],
+    ["AIによる推定(実測ではありません): 基礎点⦿点", "AI estimate (not a measurement): base score $1", "AI的推测(并非实测): 基础分$1分", "Estimación de la IA (no es una medición): puntuación base $1"],
+    ["(重複除外⦿) ・ ⦿", "(duplicates removed: $1) ・ $2", "(去重$1) ・ $2", "(duplicados excluidos: $1) ・ $2"],
+    ["(重複除外⦿)", "(duplicates removed: $1)", "(去重$1)", "(duplicados excluidos: $1)"],
+    ["(試行⦿件・失敗⦿件・サーバー起動からの実測)", "($1 attempts, $2 failures; measured since the server started)", "(尝试$1次・失败$2次・自服务器启动以来的实测)", "($1 intentos, $2 fallos; medido desde que arrancó el servidor)"],
+    ["⦿: 実データの裏付け ★⦿→★⦿(⦿→⦿)", "$1: real-data backing ★$2→★$3 ($4→$5)", "$1: 真实数据的支撑 ★$2→★$3($4→$5)", "$1: respaldo con datos reales ★$2→★$3 ($4→$5)"],
+    ["🩺 診断: ⦿", "🩺 Diagnosis: $1", "🩺 诊断: $1", "🩺 Diagnóstico: $1"],
+    ["✅ 実行: ⦿", "✅ Done: $1", "✅ 已执行: $1", "✅ Ejecutado: $1"],
+    ["💡 提案: ⦿", "💡 Proposal: $1", "💡 建议: $1", "💡 Propuesta: $1"],
+    ["現在の自己調整値: xG収集周期⦿日 ・ 選手詳細上限⦿人 ・ 優先クラブ枠⦿", "Current self-tuned values: xG collection cycle $1 days ・ player-detail cap $2 ・ priority-club slots $3", "当前的自我调整值: xG收集周期$1天 ・ 球员详情上限$2人 ・ 优先俱乐部名额$3", "Valores autoajustados actuales: ciclo de recopilación de xG $1 días ・ límite de detalles de jugadores $2 ・ plazas de clubes prioritarios $3"],
+    ["RAG使用率: ⦿%(取得⦿件中⦿件を回答に使用)", "RAG usage: $1% ($3 of $2 fetched items used in answers)", "RAG使用率: $1%(获取的$2条中有$3条用于回答)", "Uso de RAG: $1 % ($3 de $2 elementos obtenidos usados en respuestas)"],
+    ["⦿%(取得⦿件中⦿件を回答に使用)", "$1% ($3 of $2 fetched items used in answers)", "$1%(获取的$2条中有$3条用于回答)", "$1 % ($3 de $2 elementos obtenidos usados en respuestas)"],
+    ["Memory利用率: ⦿%(前回の結論を思い出せた割合・対象⦿件)", "Memory usage: $1% (share of cases where the previous conclusion was recalled; $2 eligible)", "Memory利用率: $1%(能回忆起上次结论的比例・对象$2条)", "Uso de memoria: $1 % (proporción en que se recordó la conclusión anterior; $2 casos)"],
+    ["⦿位 ⦿(寄与⦿)← 供給元: ⦿", "#$1 $2 (contribution $3) ← supplied by: $4", "第$1名 $2(贡献$3)← 来源: $4", "N.º $1 $2 (contribución $3) ← aportado por: $4"],
+    ["⦿ を予測済み / 未予測 ⦿クラブ", "$1 already predicted / not yet predicted: $2 clubs", "已预测$1 / 未预测 $2家俱乐部", "$1 ya predicho / sin predecir: $2 clubes"],
+    ["を予測済み / 未予測 ⦿クラブ", " already predicted / not yet predicted: $1 clubs", "已预测 / 未预测 $1家俱乐部", " ya predichos / sin predecir: $1 clubes"],
+    ["まだ予測していないクラブの例: ⦿", "Examples of clubs not yet predicted: $1", "尚未预测的俱乐部示例: $1", "Ejemplos de clubes aún sin predecir: $1"],
+    ["打ち切りの理由: ⦿", "Reason for stopping: $1", "中止的原因: $1", "Motivo de la interrupción: $1"],
+    ["/⦿クラブ ・ 名簿 ⦿ ・ 順位表 ⦿リーグ ・ xG ⦿", "/$1 clubs ・ squads $2 ・ tables $3 leagues ・ xG $4", "/$1家俱乐部 ・ 名单 $2 ・ 积分榜 $3个联赛 ・ xG $4", "/$1 clubes ・ plantillas $2 ・ clasificaciones $3 ligas ・ xG $4"],
+    ["人 (名簿から ⦿ / 詳細成績から ⦿) ・ 検索できる状態", " (from squad lists $1 / from detailed stats $2) ・ searchable:", "人 (来自名单 $1 / 来自详细成绩 $2) ・ 可搜索:", " (de plantillas $1 / de estadísticas detalladas $2) ・ buscables:"],
+    ["⚠️ 収集エラー ⦿件: ⦿", "⚠️ Collection errors ($1): $2", "⚠️ 收集错误 $1条: $2", "⚠️ Errores de recopilación ($1): $2"],
+    ["🔎 名前を照合できなかったクラブ ⦿件: ⦿", "🔎 Clubs whose names could not be matched ($1): $2", "🔎 名称未能匹配的俱乐部 $1家: $2", "🔎 Clubes cuyo nombre no se pudo cotejar ($1): $2"],
+    ["⦿を比較から外す", "Remove $1 from comparison", "将$1移出比较", "Quitar a $1 de la comparación"],
+    ["⦿ — 知識: ⦿ / 記憶: ⦿ / 的中率: ⦿", "$1 — knowledge: $2 / memory: $3 / hit rate: $4", "$1 — 知识: $2 / 记忆: $3 / 命中率: $4", "$1 — conocimiento: $2 / memoria: $3 / acierto: $4"],
+    ["S: 自信⦿%以上 / A: ⦿%以上 / B: ⦿%以上 / 自信なし: ⦿%未満", "S: confidence $1%+ / A: $2%+ / B: $3%+ / Low confidence: under $4%", "S: 信心$1%以上 / A: $2%以上 / B: $3%以上 / 信心不足: 低于$4%", "S: confianza $1 %+ / A: $2 %+ / B: $3 %+ / Poca confianza: menos del $4 %"],
+  ];
+  for (var rp1044 = 0; rp1044 < RAWP1044.length; rp1044++) P.push([pat(RAWP1044[rp1044][0]), RAWP1044[rp1044][1], RAWP1044[rp1044][2], RAWP1044[rp1044][3]]);
+  sortPatterns();
   /* ==== 辞書ここまで ==== */
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", boot);
   else boot();
@@ -6131,7 +6918,7 @@ const VZ = (function () {
     const col = (cls, v, sw, label, right) => `<div class="vz-${cls}${v === mx ? " vz-lead" : ""}"><b>${esc(v)}<small>%</small></b><span>${right ? "" : `<i class="vz-sw vz-${sw}"></i>`}${esc(label)}${right ? `<i class="vz-sw vz-${sw}"></i>` : ""}</span></div>`;
     return `<div class="vz-p3">${col("l", hv, "h", L.home || "")}${col("c", dv, "d", L.draw || "")}${col("r", av, "a", L.away || "", true)}</div>${seg([{ cls: "h", value: hv }, { cls: "d", value: dv }, { cls: "a", value: av }])}`;
   }
-  /** 自信ランクの札。letter が空なら「―」(見送り・対象外) */
+  /** 自信ランクの札。letter が空なら「―」(自信なし・対象外) */
   const rankBadge = (letter, size) => { const l = String(letter == null ? "" : letter).trim(); return `<span class="vz-rk${size === "lg" ? " vz-lg" : ""}${l ? (l === "B" ? " vz-b" : "") : " vz-none"}">${l ? esc(l) : IC.mid}</span>`; };
   /** クラブの印(エンブレムの代わり)。アルファベット表記の頭文字。side: "h"(青)/"a"(オレンジ)/"n"(色なし) */
   function crest(nameEn, side, size) {
@@ -9493,7 +10280,7 @@ async function renderLiveBayernPanel(targetId) {
     el.innerHTML = `
       <h2>🔴 実データ:FCバイエルン・ミュンヘン(ブンデスリーガ ${Number(data.season)}/${String(Number(data.season) + 1).slice(2)}シーズン)</h2>
       <div class="meta-row" style="margin-top:0;">
-        <span>🏆 現在 ${Number.isFinite(Number(data.rank)) ? Number(data.rank) : "-"}位</span>
+        <span>🏆 現在 ${(data.rank != null && data.rank !== "" && Number.isFinite(Number(data.rank))) ? Number(data.rank) : "-"}位</span>
         <span>⭐ 勝点 ${Number(data.points)}</span>
         <span>📅 ${Number(data.played)}試合</span>
         <span>${Number(data.won)}勝${Number(data.draw)}分${Number(data.lost)}敗</span>
@@ -9639,7 +10426,7 @@ async function fetchRealFixturesToday() {
     if (data && data.found && data.fixtures && data.fixtures.length) { lastFixturesFetchStatus = "ok"; return data; }
     lastFixturesFetchStatus = (data && data.found === false && data.reason && data.reason !== "no_fixtures") ? "failed" : "empty";
     if (lastFixturesFetchStatus === "failed") {
-      lastFixturesFetchReasonJa = (data && (data.noteJa || data.messageJa || data.error)) || null;
+      lastFixturesFetchReasonJa = humanReasonOf(data); // v104.4: 英語の内部コードは出さない
     }
     return null;
   } catch (e) {
@@ -10168,7 +10955,20 @@ function wirePlayerExtras(player) {
     shareBtn.addEventListener("click", async () => {
       const stars = computeScoutStars(player);
       const tag = computePlaystyleTag(player);
-      const text = `⚽ AIサッカー分析\n${player.emoji} ${player.name}(${player.nameJa})\n総合評価: ${fmt(player.overall, 1)}/100\nタイプ: ${tag.emoji} ${tag.label}\n即戦力 ${starStr(stars.readiness)}\nビッグクラブ向き ${starStr(stars.bigClub)}\n育成向き ${starStr(stars.potential)}\n#サッカー分析AI`;
+      // v104.4: 日本語以外の画面では、コピーする文も選んだ言語にする(以前は、どの言語を選んでいても日本語の文をコピーしていた)。
+      //   日本語の画面でコピーされる文は、これまでと1文字も変わらない
+      const copyNonJa = uiIsNonJa() && typeof window.t === "function";
+      const cL = (s) => (copyNonJa ? window.t(s) : s);
+      const text = [
+        cL("⚽ AIサッカー分析"),
+        copyNonJa ? `${player.emoji} ${player.name}` : `${player.emoji} ${player.name}(${player.nameJa})`,
+        `${cL("総合評価")}: ${fmt(player.overall, 1)}/100`,
+        `${cL("タイプ")}: ${tag.emoji} ${cL(tag.label)}`,
+        `${cL("即戦力")} ${starStr(stars.readiness)}`,
+        `${cL("ビッグクラブ向き")} ${starStr(stars.bigClub)}`,
+        `${cL("育成向き")} ${starStr(stars.potential)}`,
+        cL("#サッカー分析AI"),
+      ].join("\n");
       try {
         await navigator.clipboard.writeText(text);
         shareBtn.textContent = "✅ コピーしました！";
@@ -10265,7 +11065,7 @@ function fixtureStatusLabel(status, group) {
 function fixtureRowHtml(f) {
   const group = classifyFixtureStatus(f.status);
   const dt = new Date(f.date);
-  const timeStr = isNaN(dt.getTime()) ? "" : dt.toLocaleString("ja-JP", { month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit" });
+  const timeStr = isNaN(dt.getTime()) ? "" : uiFmtDate(dt, { month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit" });
   // v104.3: 「A 2 - 1 B」の1行を、ホーム・アウェイの2行に(長いクラブ名でも折り返しで崩れない・点数は右端にそろう)。
   //   点数があるときは、勝っている(リードしている)側を太くする。同点・点数なしはどちらも同じ太さ。
   const hasScore = !!(f.score && f.score.home !== null && f.score.home !== undefined);
@@ -10778,7 +11578,7 @@ const KNOWLEDGE_POS_SHORT = { Goalkeeper: "GK", Defender: "DF", Midfielder: "MF"
 function knowledgeShortDate(iso) {
   if (!iso) return "";
   const d = new Date(iso);
-  return isNaN(d.getTime()) ? "" : d.toLocaleString("ja-JP", { month: "numeric", day: "numeric" });
+  return isNaN(d.getTime()) ? "" : uiFmtDate(d, { month: "numeric", day: "numeric" });
 }
 function knowledgeKeyPlayersHtml(players) {
   if (!players || !players.length) return "";
@@ -10913,8 +11713,8 @@ function buildUpcomingPreviewHtml(analysis, level) {
   const kh = k ? k.home : null;
   const ka = k ? k.away : null;
   const dt = new Date(f.date);
-  const timeStr = isNaN(dt.getTime()) ? "" : dt.toLocaleString("ja-JP", { month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit" });
-  const dayStr = isNaN(dt.getTime()) ? "" : dt.toLocaleDateString("ja-JP", { month: "numeric", day: "numeric" });
+  const timeStr = isNaN(dt.getTime()) ? "" : uiFmtDate(dt, { month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit" });
+  const dayStr = isNaN(dt.getTime()) ? "" : uiFmtDate(dt, { month: "numeric", day: "numeric" });
   const clockStr = isNaN(dt.getTime()) ? "" : dt.toLocaleTimeString("ja-JP", { hour: "2-digit", minute: "2-digit" });
 
   // ---- 両クラブの「主力の平均評価点」の比較(母数が信頼できるときだけ。拮抗なら断定しない) ----
@@ -10949,7 +11749,7 @@ function buildUpcomingPreviewHtml(analysis, level) {
   let noOwnHtml = "";
   if (!ownPred) {
     const ap = analysis.aiPrediction;
-    const pct = ap && Number.isFinite(Number(ap.homePct)) ? ` <span style="opacity:.85;">(API-Football: ${escapeHtml(f.home.name)} ${Number(ap.homePct)}% / <span>引き分け</span> ${Number(ap.drawPct)}% / ${escapeHtml(f.away.name)} ${Number(ap.awayPct)}%)</span>` : "";
+    const pct = ap && (ap.homePct != null && ap.homePct !== "" && Number.isFinite(Number(ap.homePct))) ? ` <span style="opacity:.85;">(API-Football: ${escapeHtml(f.home.name)} ${Number(ap.homePct)}% / <span>引き分け</span> ${Number(ap.drawPct)}% / ${escapeHtml(f.away.name)} ${Number(ap.awayPct)}%)</span>` : "";
     noOwnHtml = `<p class="value-note" style="margin:8px 0;">ℹ️ <span>この試合はAI自身の予想対象外です(学習している大会ではないため)。表示している勝率は API-Football の予想です。</span>${pct}</p>`;
   }
   // v104.3: 見出しは濃い帯に(大会・会場 → 2チームの印と名前 → 開始の日付と時刻)。その下は AIの予想 → くらべる → 両クラブの実測
@@ -11075,7 +11875,7 @@ function buildDecisivePointsText(analysis, level) {
     ? `${e.minute}分に${e.team}の${e.player}が退場になったのも大きなポイントでした。`
     : `${e.minute}分の${e.team}・${e.player}の退場が試合の流れに影響したと考えられます。`));
   // v97: 評価点が無い(null)MOTM候補で「評価null」と表示しない。両方に数値の評価がある試合だけ比べる。
-  const motmRatingOf = (m) => (m && Number.isFinite(Number(m.rating)) ? Number(m.rating) : null);
+  const motmRatingOf = (m) => (m && (m.rating != null && m.rating !== "" && Number.isFinite(Number(m.rating))) ? Number(m.rating) : null);
   if (analysis.motmHome && analysis.motmAway && motmRatingOf(analysis.motmHome) !== null && motmRatingOf(analysis.motmAway) !== null) {
     const motm = motmRatingOf(analysis.motmHome) >= motmRatingOf(analysis.motmAway) ? analysis.motmHome : analysis.motmAway;
     const motmTeam = motmRatingOf(analysis.motmHome) >= motmRatingOf(analysis.motmAway) ? f.home.name : f.away.name;
@@ -11140,7 +11940,7 @@ function buildFinishedAnalysisHtml(analysis, level) {
   const flowHtml = matchFlowBlockHtml(f, analysis.events, "選手評価の平均値", homeAvg, awayAvg);
   // UI/UX統一ラウンド: 終了画面も「AIの予想はどうだったか」を最初に表示する。
   // 優先: AI自身の予測モデルの保存値(共有Map・通信ゼロ)。無ければ、
-  // 記録済みのAI予測(このサイトの正答率カウントの対象)を表示する。
+  // 記録済みの外部の予測(API-Football。的中率カードの「詳しく見る」と同じ記録)を表示する。
   const ownPred = predsByFixtureId.get(String(f.id));
   let verdictHtml = "";
   if (ownPred) {
@@ -11150,7 +11950,7 @@ function buildFinishedAnalysisHtml(analysis, level) {
     const label = r.predictedWinner === "home" ? `${f.home.name} 勝利` : r.predictedWinner === "away" ? `${f.away.name} 勝利` : "引き分け";
     verdictHtml = `
       <div class="vz-note-box" style="margin:14px 0 8px;">
-        <div>🤖 試合前のAI予測記録: <strong>${escapeHtml(label)}</strong>(${Number(r.homePct)}% / ${Number(r.drawPct)}% / ${Number(r.awayPct)}%)
+        <div>📡 試合前の外部の予測(API-Football)の記録: <strong>${escapeHtml(label)}</strong>(${Number(r.homePct)}% / ${Number(r.drawPct)}% / ${Number(r.awayPct)}%)
         ${r.correct ? `<span class="vz-pill vz-good" style="margin-left:6px;">✅ 的中</span>` : `<span class="vz-pill vz-weak" style="margin-left:6px;">❌ 外れ</span>`}</div>
       </div>`;
   }
@@ -12013,11 +12813,11 @@ function renderDiscussReplyHtml(resp) {
     // 上の formatNoteHtml で必ず説明する(黙って1項目だけ出さない)。
     if (resp.aiOpinion) body += `<p>${escapeHtml(resp.aiOpinion)}</p>`;
   } else {
-    if (resp.generalView) body += `<p class="value-note">🌍 一般論: ${escapeHtml(resp.generalView)}</p>`;
+    if (resp.generalView) body += `<p class="value-note"><span>🌍 一般論:</span> ${escapeHtml(resp.generalView)}</p>`;
     body += `<p>🤖 <strong>AI独自の意見:</strong> ${escapeHtml(resp.aiOpinion || "(考察を生成できませんでした)")}</p>`;
-    if (resp.counterArgument) body += `<p class="value-note">🔄 反対意見: ${escapeHtml(resp.counterArgument)}</p>`;
+    if (resp.counterArgument) body += `<p class="value-note"><span>🔄 反対意見:</span> ${escapeHtml(resp.counterArgument)}</p>`;
     if (resp.finalConclusion) body += `<p><strong>結論:</strong> ${escapeHtml(resp.finalConclusion)}</p>`;
-    if (resp.futureOutlook) body += `<p>📈 今後: ${escapeHtml(resp.futureOutlook)}</p>`;
+    if (resp.futureOutlook) body += `<p><span>📈 今後:</span> ${escapeHtml(resp.futureOutlook)}</p>`;
     if (resp.mostImportantOpinion) body += `<p style="margin-top:8px; font-weight:700;">🎯 ${escapeHtml(resp.mostImportantOpinion)}</p>`;
   }
   // 2026年8月・優先順位⑳: 「以前と比べて考え方が変わった理由」。
@@ -12102,7 +12902,7 @@ function renderDiscussReplyHtml(resp) {
         (msMeta.focusJa && !nonJaUi) ? ` <span>論点:</span> ${escapeHtml(msMeta.focusJa)}` : ""}</div>`
     : "";
   const ragU = resp.meta && resp.meta.intelligence && resp.meta.intelligence.ragUtilization;
-  const ragNum = (v) => (Number.isFinite(Number(v)) ? Number(v) : "—");
+  const ragNum = (v) => ((v != null && v !== "" && Number.isFinite(Number(v))) ? Number(v) : "—");
   const ragHtml = ragU
     // v104.1: 候補の件数は poolCount(サーバーが返している項目名)。従来は candidates / retrieved という
     //   存在しない項目を読んでいたため、常に「候補—件のうち」と表示されていた(使った件数と割合は正しく出ていた)。
@@ -12665,7 +13465,7 @@ document.getElementById("heroChatMessages").addEventListener("click", (e) => {
     let forced = null;
     try { forced = JSON.parse(cl.dataset.subject || "null"); } catch (err) { forced = null; }
     const q = cl.dataset.q || "";
-    heroChatHistory.push({ role: "user", text: escapeHtml(`${q}(${cl.textContent.replace(/^・/, "")})`) });
+    heroChatHistory.push({ role: "user", text: escapeHtml(`${q}(${cl.textContent.replace(/^[・·][ 　]*/, "")})`) }); // v104.4: 日本語以外では、頭の中黒が「·」(+空白)に直されている
     renderHeroChatUI();
     runDiscussFlow(q, effectiveDialogueLevel(q, state.level), null, (msg) => heroChatHistory.push(msg), renderHeroChatUI, undefined, "hero", forced);
     return;
@@ -12894,7 +13694,7 @@ function formatDateJa(iso) {
 
 function buildAccuracyRecentRow(rec) {
   const icon = rec.correct ? "✅" : "❌";
-  return `<div class="value-note" style="margin:3px 0;">${icon} ${escapeHtml(rec.home || "?")} vs ${escapeHtml(rec.away || "?")} — AI予測:${OUTCOME_LABEL_JA[rec.predictedWinner] || "-"} / 結果:${OUTCOME_LABEL_JA[rec.actualWinner] || "-"}</div>`;
+  return `<div class="value-note" style="margin:3px 0;">${icon} ${escapeHtml(rec.home || "?")} vs ${escapeHtml(rec.away || "?")} — 外部の予測:${OUTCOME_LABEL_JA[rec.predictedWinner] || "-"} / 結果:${OUTCOME_LABEL_JA[rec.actualWinner] || "-"}</div>`;
 }
 
 // v104.2: 反省タブが読み込んだ「このAI自身の的中率」の控え。ホームの予想カードのリンクと、
@@ -12951,12 +13751,12 @@ async function renderAiAccuracyWidget() {
   // タイムアウトしただけなのに「これから記録を開始します」と表示すると、
   // 既に記録があるのに無いかのような誤解を与えるため。
   if (!stats) {
-    setDetails(`<div>🤖 <strong>AI予測の実績</strong>: <span class="value-note">実績データを取得できませんでした(サーバー起動待ちの可能性があります。しばらくして再読み込みしてください)。</span></div>`);
+    setDetails(`<div>🤖 <strong>外部の予測の実績</strong>: <span class="value-note">実績データを取得できませんでした(サーバー起動待ちの可能性があります。しばらくして再読み込みしてください)。</span></div>`);
     return;
   }
   if (!stats.configured) {
     // Upstash未設定 — 架空の数字は出さず、準備中であることだけ伝える。
-    setDetails(`<div>🤖 <strong>AI予測の実績</strong>: これから記録を開始します。データが十分に集まり次第、ここに実際の予測正答率を表示します。</div>`);
+    setDetails(`<div>🤖 <strong>外部の予測の実績</strong>: これから記録を開始します。データが十分に集まり次第、ここに実際の予測正答率を表示します。</div>`);
     return;
   }
 
@@ -12966,13 +13766,13 @@ async function renderAiAccuracyWidget() {
   //   「記録を開始したばかりです」と表示されていた。
   //   実績が無いのか、読み出せなかっただけなのかを必ず区別する。
   if (stats.error) {
-    setDetails(`<div>🤖 <strong>AI予測の実績</strong>: いまは記録を読み出せませんでした(保存先との通信が一時的に不安定な可能性があります)。しばらくしてから再度お試しください。</div>`);
+    setDetails(`<div>🤖 <strong>外部の予測の実績</strong>: いまは記録を読み出せませんでした(保存先との通信が一時的に不安定な可能性があります)。しばらくしてから再度お試しください。</div>`);
     return;
   }
 
   if (!stats.resolved || stats.resolved === 0) {
     const pendingNote = stats.total > 0 ? `(現在${stats.total}件の予測を検証中)` : "";
-    setDetails(`<div>🤖 <strong>AI予測の実績</strong>: 記録を開始したばかりです${pendingNote}。試合結果が出次第、正答率が表示されます。</div>`);
+    setDetails(`<div>🤖 <strong>外部の予測の実績</strong>: 記録を開始したばかりです${pendingNote}。試合結果が出次第、正答率が表示されます。</div>`);
     return;
   }
 
@@ -12996,7 +13796,7 @@ async function renderAiAccuracyWidget() {
     ? stats.recent.map(buildAccuracyRecentRow).join("")
     : `<p class="value-note">まだ結果が確定した予測はありません。</p>`;
   setDetails(`
-        <div>🤖 <strong>AI予測の正答率: ${stats.accuracyPct}%</strong>
+        <div>🤖 <strong>外部の予測の正答率: ${stats.accuracyPct}%</strong>
         <span class="value-note">(${stats.correct}/${stats.resolved}件的中${lowSample ? "・サンプル数が少ないため参考値です" : ""})</span></div>
         ${stats.noteJa ? `<div class="value-note" style="margin-top:4px; opacity:.85;">${escapeHtml(stats.noteJa)}</div>` : ""}
         <div class="value-note" style="margin-top:4px;">${sinceText}</div>
@@ -13339,7 +14139,7 @@ function classifyLearnErrors(list, serverClassification) {
     ? zeroDiag.causes.map((c) => `
         <div class="value-note" style="margin-top:4px; ${severityStyle[c.severity] || ""}">
           ${severityIcon[c.severity] || "ℹ️"} <strong>${escapeHtml(c.titleJa || "")}</strong>
-          <span style="display:block; opacity:.9; margin-top:2px;">${escapeHtml(c.detailJa || "")}</span>
+          <span style="display:block; opacity:.9; margin-top:2px;">${zeroCauseDetailHtml(c)}</span>
         </div>`).join("")
     : "";
   // 「検証した試合0件」も同様に、理由を書き分ける(試合が終わっていないだけの
@@ -13423,7 +14223,11 @@ function classifyLearnErrors(list, serverClassification) {
     // 恒久的に取得できない項目は、選手ごとに同じ理由が並ぶため、項目単位でまとめる
     const permanentByField = {};
     permanentRows.forEach((r) => {
-      if (!permanentByField[r.fieldJa]) permanentByField[r.fieldJa] = { fieldJa: r.fieldJa, reason: r.reason, players: [] };
+      // v104.4: 理由の文の末尾には、その選手だけの参考値(「アプリ内の手動登録データでは「右」…」)が付くことがある。
+      //   項目ごとにまとめるときに1人目の理由をそのまま使っていたため、まとめた全員がその値であるかのように読めた。
+      //   まとめた理由からは、選手ごとの参考値を外す(項目そのものの理由だけを書く)
+      const groupReason = String(r.reason || "").replace(/\s*アプリ内の手動登録データでは「[^」]*」\(手動データのため最新性は保証されません\)。\s*$/, "");
+      if (!permanentByField[r.fieldJa]) permanentByField[r.fieldJa] = { fieldJa: r.fieldJa, reason: groupReason, players: [] };
       permanentByField[r.fieldJa].players.push(r.playerJa);
     });
     const permanentList = Object.values(permanentByField);
@@ -13524,7 +14328,7 @@ function classifyLearnErrors(list, serverClassification) {
       ${successReasonsHtml}
       ${learningStatsHtml}
       ${budgetHtml}
-      <p class="value-note" style="margin-top:8px; opacity:.8;">※「自社予測モデル」はホーム画面の「AI予測の実績」(API-Football自体の予測データ)とは別の、このアプリ独自の実験的な予測モデルです。この学習結果(重み)は「クラブ同士の試合を分析」機能の予測にも実際に使われます。※「今日追加した知識」はKnowledge Engine(事実/分析/意見を分離・重複排除・失効管理する知識ベース)に新規保存された件数です。</p>
+      <p class="value-note" style="margin-top:8px; opacity:.8;">※「自社予測モデル」は、的中率カードの「詳しく見る」にある「外部の予測(API-Football)の記録」とは別の、このアプリ独自の予測モデルです。この学習結果(重み)は、毎日の「今日のAI予想」に実際に使われます。※「今日追加した知識」はKnowledge Engine(事実/分析/意見を分離・重複排除・失効管理する知識ベース)に新規保存された件数です。</p>
     `;
     toggleBtn.addEventListener("click", () => {
       const isHidden = detailsEl.style.display === "none";
@@ -13596,12 +14400,12 @@ function buildPredictionShareImage(p) {
   ctx.fillStyle = "#ffffff"; ctx.font = "bold 34px system-ui, sans-serif"; ctx.textBaseline = "middle";
   ctx.fillText(window.t("⚽ サッカー分析AI"), 40, 44);
   ctx.font = "24px system-ui, sans-serif"; ctx.fillStyle = "#9fd6b8";
-  const dateStr = p.kickoff ? new Date(p.kickoff).toLocaleDateString("ja-JP", { month: "numeric", day: "numeric" }) : "";
-  const meta = `${p.league || ""}${dateStr ? " ・ " + dateStr : ""}`;
+  const dateStr = p.kickoff ? uiFmtDate(new Date(p.kickoff), { month: "numeric", day: "numeric" }) : "";
+  const meta = window.t(`${p.league || ""}${dateStr ? " ・ " + dateStr : ""}`); // v104.4: 区切りの中黒も、言語に合わせた形になる(window.t が直す)
   ctx.textAlign = "right"; ctx.fillText(meta, W - 40, 44); ctx.textAlign = "left";
   // 対戦カード
-  const homeName = (p.home && p.home.name) || "ホーム";
-  const awayName = (p.away && p.away.name) || "アウェイ";
+  const homeName = (p.home && p.home.name) || window.t("ホーム"); // v104.4: 名前が無いときの言葉も、画面の言語で
+  const awayName = (p.away && p.away.name) || window.t("アウェイ");
   ctx.fillStyle = "#ffffff"; ctx.textAlign = "center";
   let size = 56;
   ctx.font = `bold ${size}px system-ui, sans-serif`;
@@ -13710,7 +14514,7 @@ function predBasisLineHtml(p) {
   else if (missing && !missing.length && used.length) parts.push(`<span>未取得のため考慮していないデータ</span>: <span>なし</span>`);
   else if (b.basisKind === "legacy") parts.push(`<span>(旧い記録のため、欠けていたデータの有無は分かりません)</span>`);
   const sr = b.squadRatings;
-  if (sr && Number.isFinite(Number(sr.home)) && Number.isFinite(Number(sr.away))) parts.push(`<span>主力の平均評価点</span>: ${Number(sr.home).toFixed(2)} vs ${Number(sr.away).toFixed(2)}`);
+  if (sr && (sr.home != null && sr.home !== "" && Number.isFinite(Number(sr.home))) && (sr.away != null && sr.away !== "" && Number.isFinite(Number(sr.away)))) parts.push(`<span>主力の平均評価点</span>: ${Number(sr.home).toFixed(2)} vs ${Number(sr.away).toFixed(2)}`);
   if (!parts.length) return "";
   return `<div class="value-note" style="margin-top:2px;">📦 ${parts.join(" ／ ")}</div>`;
 }
@@ -13728,7 +14532,7 @@ function predFreshnessLineHtml(p) {
   if (!p.loggedAt) return "";
   const d = new Date(p.loggedAt);
   if (isNaN(d.getTime())) return "";
-  return `<div class="value-note" style="margin-top:2px; opacity:.85;">🕓 予想生成: ${d.toLocaleString("ja-JP", { month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit" })}(毎朝の学習時。フォーム・怪我などの材料もその時点の実測)</div>`;
+  return `<div class="value-note" style="margin-top:2px; opacity:.85;">🕓 予想生成: ${uiFmtDate(d, { month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit" })}(毎朝の学習時。フォーム・怪我などの材料もその時点の実測)</div>`;
 }
 
 // 予想の要約ブロック(詳細画面用)。v104.2: ホームの予想カードと同じ並び
@@ -13743,7 +14547,7 @@ function predictionSummaryBlockHtml(p, titleJa) {
         ${predBarHtml(p)}
         ${predReasonLineHtml(p)}
         ${predAlertsHtml(p)}
-        ${predDetailsHtml(p, "", Number.isFinite(Number(p.fixtureId)) ? "detail:" + Number(p.fixtureId) : "")}
+        ${predDetailsHtml(p, "", (p.fixtureId != null && p.fixtureId !== "" && Number.isFinite(Number(p.fixtureId))) ? "detail:" + Number(p.fixtureId) : "")}
       </div>
     </div>`;
 }
@@ -13754,12 +14558,12 @@ function predBlendLineHtml(p) {
   let html = "";
   if (p && p.blend && Number.isFinite(p.blend.marketPct)) {
     // v57: 市場確率の出典(複数社平均か1社か)も開示する
-    const srcTag = (p.oddsSource && p.oddsSource.kind === "consensus" && Number.isFinite(Number(p.oddsSource.nBooks)))
+    const srcTag = (p.oddsSource && p.oddsSource.kind === "consensus" && (p.oddsSource.nBooks != null && p.oddsSource.nBooks !== "" && Number.isFinite(Number(p.oddsSource.nBooks))))
       ? ` <span style="opacity:.85;">市場=<span>${Number(p.oddsSource.nBooks)}社平均</span></span>` : "";
     html += `<div class="value-note" style="margin-top:2px;">⚖️ この予想の判定: 市場${Number(p.blend.marketPct)}%+AI${Number(p.blend.aiPct)}%の合成(比率は実測で学習・毎日見直し)${srcTag}</div>`;
   }
   // v79(案6): 「2つ目の意見」(API-Football予想)を混合した予想は必ず開示する
-  if (p && p.apifbBlend && Number.isFinite(Number(p.apifbBlend.pct))) {
+  if (p && p.apifbBlend && (p.apifbBlend.pct != null && p.apifbBlend.pct !== "" && Number.isFinite(Number(p.apifbBlend.pct)))) {
     html += `<div class="value-note" style="margin-top:2px;">🤝 第二意見を${Number(p.apifbBlend.pct)}%混合(API-Football予想・比率は実測で学習)</div>`;
   }
   return html;
@@ -13772,7 +14576,7 @@ function predPreKickLineHtml(p) {
   if (!p || !p.preKick) return "";
   const pk = p.preKick;
   const kind = pk.confirmed ? "スタメン確定" : "オッズ更新";
-  const src = (pk.oddsSource && pk.oddsSource.kind === "consensus" && Number.isFinite(Number(pk.oddsSource.nBooks)))
+  const src = (pk.oddsSource && pk.oddsSource.kind === "consensus" && (pk.oddsSource.nBooks != null && pk.oddsSource.nBooks !== "" && Number.isFinite(Number(pk.oddsSource.nBooks))))
     ? `・<span>${Number(pk.oddsSource.nBooks)}社平均</span>` : (pk.oddsSource ? `・<span>市場1社</span>` : "");
   let verdict = "";
   if (pk.blended && pk.blended.probsPct) {
@@ -13837,7 +14641,8 @@ function predUnlearnedLineHtml(p) {
 //   すでに出している予想と**同じ確率分布**から取り出した数字。新しい推定は無い。
 //   利用者のご指示(情報が溢れて見にくくなるのを避ける)に従い、
 //   既定は折りたたみ1行。押した人にだけ中身を見せる。
-// ---- v104.1 K「確信ピック」: 自信ランク(S/A/B/見送り)と、そのランクの実績(実測) ----
+// ---- v104.1 K「確信ピック」: 自信ランク(S/A/B/自信なし)と、そのランクの実績(実測) ----
+//   v104.4: いちばん下のランクの呼び名を「見送り」から「自信なし」に改めた(「見送り」は「予想をしなかった」と読めてしまうため)。
 //   ランクはサーバーが予想時に記録へ刻んだもの(tier.stamped)。刻印の無い旧い予想は、今の基準で導いた参考値。
 //   公式戦・学習済みの大会以外は tier.rank が null(何も出さない。学習していない大会の断りは別の行が出す)。
 //   実績は「予想時のランクのまま数えた実績」か「今の基準を過去の予想に当てはめた実測」のどちらかを必ず明記する。
@@ -13846,18 +14651,18 @@ function predTierChipHtml(p) {
   if (!t || !t.rank) return "";
   const cls = { S: "tier-s", A: "tier-a", B: "tier-b", skip: "tier-skip" }[t.rank] || "tier-b";
   // v104.2: 文字1つ(S / A / B)だけでは何の印か分からないので、「ランク」の語を添える
-  return `<span class="tier-chip ${cls}">${t.rank === "skip" ? "<span>見送り</span>" : `<span>ランク</span> ${escapeHtml(String(t.rank))}`}</span>`;
+  return `<span class="tier-chip ${cls}">${t.rank === "skip" ? "<span>自信なし</span>" : `<span>ランク</span> ${escapeHtml(String(t.rank))}`}</span>`;
 }
 function predTierLineHtml(p) {
   const t = p && p.tier;
   if (!t || !t.rank) return "";
   const rankHtml = t.rank === "skip"
-    ? `<strong><span>見送り</span></strong>`
+    ? `<strong><span>自信なし</span></strong>`
     : `<strong>${escapeHtml(String(t.rank))}</strong>(<span>${escapeHtml(String(t.labelJa || ""))}</span>)`;
   const lead = t.rank === "skip" ? ` ・ <span>自信が低い試合です(当たる見込みが5割未満)</span>` : "";
   const r = t.record;
   let rec;
-  if (r && Number.isFinite(Number(r.hitPct)) && Number(r.n) > 0) {
+  if (r && (r.hitPct != null && r.hitPct !== "" && Number.isFinite(Number(r.hitPct))) && Number(r.n) > 0) {
     const win = r.window === "last30" ? "直近30日" : "全期間";
     const basis = r.basis === "forward" ? "予想時のランクのまま数えた実績" : "今の基準を過去の予想に当てはめた実測";
     rec = ` ・ <span>このランクの実績</span>: <strong>${Number(r.hitPct)}%</strong>(<span>${Number(r.n)}件中${Number(r.hits)}件的中</span> ・ <span>${win}</span> ・ <span>${basis}</span>)`;
@@ -13866,7 +14671,7 @@ function predTierLineHtml(p) {
   }
   // 予想を立てた時点の自信と、今カードに出ている自信が違うとき(補正の実測が毎日更新されるため)は、その値も添える
   const c = p.confidence;
-  const stampNote = (t.stamped && Number.isFinite(Number(t.confPct)) && c && Number.isFinite(Number(c.displayPct)) && Number(c.displayPct) !== Number(t.confPct))
+  const stampNote = (t.stamped && (t.confPct != null && t.confPct !== "" && Number.isFinite(Number(t.confPct))) && c && (c.displayPct != null && c.displayPct !== "" && Number.isFinite(Number(c.displayPct))) && Number(c.displayPct) !== Number(t.confPct))
     ? ` ・ <span>予想時の自信 ${Number(t.confPct)}%</span>` : "";
   return `<div class="value-note" style="margin-top:2px;">🏅 <span>自信ランク</span> ${rankHtml}${lead}${rec}${stampNote}</div>`;
 }
@@ -13880,9 +14685,9 @@ function predTierLineHtml(p) {
 /** ランクを決めた自信の数字(%)。予想時に刻んだ値があればそれ、無ければ今カードに出している自信 */
 function predRankConfPct(p) {
   const t = p && p.tier;
-  if (t && Number.isFinite(Number(t.confPct))) return Number(t.confPct);
+  if (t && (t.confPct != null && t.confPct !== "" && Number.isFinite(Number(t.confPct)))) return Number(t.confPct);
   const c = p && p.confidence;
-  if (c && Number.isFinite(Number(c.displayPct))) return Number(c.displayPct);
+  if (c && (c.displayPct != null && c.displayPct !== "" && Number.isFinite(Number(c.displayPct)))) return Number(c.displayPct);
   return null;
 }
 /**
@@ -13904,7 +14709,7 @@ function predRankBandHtml(p) {
   const conf = predRankConfPct(p);
   const confHtml = conf !== null ? `<span class="rank-conf"><span>自信</span> <strong>${conf}%</strong></span>` : "";
   if (rank === "skip") {
-    return `<div class="rank-band ${cls}">${cap}<span class="rank-letter"><span>見送り</span></span><span class="rank-label"><span>自信が低い試合</span></span>${confHtml}</div>`;
+    return `<div class="rank-band ${cls}">${cap}<span class="rank-letter"><span>自信なし</span></span><span class="rank-label"><span>自信が低い試合</span></span>${confHtml}</div>`;
   }
   return `<div class="rank-band ${cls}">${cap}<span class="rank-letter">${escapeHtml(rank)}</span><span class="rank-label"><span>${escapeHtml(String(t.labelJa || ""))}</span></span>${confHtml}</div>`;
 }
@@ -13917,7 +14722,7 @@ function predReasonLineHtml(p) {
 function predAlertsHtml(p) {
   if (!p) return "";
   const chips = [];
-  const drawPct = p.probs && Number.isFinite(Number(p.probs.drawPct)) ? Number(p.probs.drawPct) : null;
+  const drawPct = p.probs && (p.probs.drawPct != null && p.probs.drawPct !== "" && Number.isFinite(Number(p.probs.drawPct))) ? Number(p.probs.drawPct) : null;
   if (drawPct !== null && drawPct >= 30 && p.predictedWinner !== "draw") chips.push(`<span class="pred-alert">⚖️ <span>引き分け注意</span> <strong>${drawPct}%</strong></span>`);
   if (p.confidence && p.confidence.outOfRange) chips.push(`<span class="pred-alert">⚠️ <span>確率は割り引いて見てください</span></span>`);
   // 直前情報(スタメン確定・直前オッズ)で、朝の予想と違う見立てになったときだけ、その見立てを1つ出す
@@ -13982,27 +14787,27 @@ function tiersTableHtml(tiers) {
   };
   const table = (sel, titleJa) => {
     if (!sel) return "";
-    const body = sel.rows.map((r) => `<tr><td>${r.rank === "skip" ? "<span>見送り</span>" : `<strong>${escapeHtml(String(r.rank))}</strong> <span>${escapeHtml(String(r.labelJa || ""))}</span>`}</td><td>${Number(r.n)}</td><td>${Number(r.n) > 0 && Number.isFinite(Number(r.hitPct)) ? `<strong>${Number(r.hitPct)}%</strong>` : "—"}</td></tr>`).join("");
+    const body = sel.rows.map((r) => `<tr><td>${r.rank === "skip" ? "<span>自信なし</span>" : `<strong>${escapeHtml(String(r.rank))}</strong> <span>${escapeHtml(String(r.labelJa || ""))}</span>`}</td><td>${Number(r.n)}</td><td>${Number(r.n) > 0 && (r.hitPct != null && r.hitPct !== "" && Number.isFinite(Number(r.hitPct))) ? `<strong>${Number(r.hitPct)}%</strong>` : "—"}</td></tr>`).join("");
     return `<div class="value-note" style="margin-top:6px;"><span>${titleJa}</span>(<span>${sel.win}</span> ・ ${sel.total}<span>件</span>)</div>
       <table class="tier-table"><thead><tr class="value-note"><th><span>ランク</span></th><th><span>件数</span></th><th><span>的中率</span></th></tr></thead><tbody>${body}</tbody></table>`;
   };
   const fw = pick(tiers.forward), bt = pick(tiers.backtest);
   if (!fw && !bt) {
     return `<details style="margin-top:8px;"><summary style="cursor:pointer; font-size:12.5px; color:var(--series-2);">🏅 <span>自信ランク別の成績</span></summary>
-      <div class="value-note" style="margin-top:4px;"><span>S: 自信${Number(th.sPct)}%以上 / A: ${Number(th.aPct)}%以上 / B: ${Number(th.skipPct)}%以上 / 見送り: ${Number(th.skipPct)}%未満</span></div>
+      <div class="value-note" style="margin-top:4px;"><span>S: 自信${Number(th.sPct)}%以上 / A: ${Number(th.aPct)}%以上 / B: ${Number(th.skipPct)}%以上 / 自信なし: ${Number(th.skipPct)}%未満</span></div>
       <div class="value-note" style="margin-top:4px;"><span>ランク別の実績は、次回の毎日の学習のあとから表示されます。</span></div></details>`;
   }
   return `<details style="margin-top:8px;"><summary style="cursor:pointer; font-size:12.5px; color:var(--series-2);">🏅 <span>自信ランク別の成績</span></summary>
-    <div class="value-note" style="margin-top:4px;"><span>S: 自信${Number(th.sPct)}%以上 / A: ${Number(th.aPct)}%以上 / B: ${Number(th.skipPct)}%以上 / 見送り: ${Number(th.skipPct)}%未満</span></div>
+    <div class="value-note" style="margin-top:4px;"><span>S: 自信${Number(th.sPct)}%以上 / A: ${Number(th.aPct)}%以上 / B: ${Number(th.skipPct)}%以上 / 自信なし: ${Number(th.skipPct)}%未満</span></div>
     ${table(fw, "予想時のランクのまま数えた実績")}${table(bt, "今の基準を過去の予想に当てはめた実測")}
-    <div class="value-note" style="margin-top:4px;"><span>ランクは予想カードに出している自信の数字で決めています。対象は公式戦で、AIが学習している大会の試合だけです。「見送り」は予想をやめる印ではなく、自信が低いことを正直に伝える印です。</span></div></details>`;
+    <div class="value-note" style="margin-top:4px;"><span>ランクは予想カードに出している自信の数字で決めています。対象は公式戦で、AIが学習している大会の試合だけです。「自信なし」は予想をやめる印ではなく、自信が低いことを正直に伝える印です。</span></div></details>`;
 }
 // ---- v104 J「試合内容の見立て」: 常時1行(合計得点の見込み・2.5点以上・両チーム得点・最有力スコア・一言) ----
 //   サーバーが記録ごとに保存した content(勝敗と同じスコア分布から機械的に導出・較正の状態つき)。
 //   v104 より前の記録には無い(その場合は何も出さない=でっち上げない)。
 function predContentLineHtml(p) {
   const c = p && p.content;
-  if (!c || !Number.isFinite(Number(c.over25Pct))) return "";
+  if (!c || !(c.over25Pct != null && c.over25Pct !== "" && Number.isFinite(Number(c.over25Pct)))) return "";
   const top = Array.isArray(c.topScorelines) && c.topScorelines.length ? c.topScorelines[0] : null;
   const calNote = c.calibrated ? "較正済み" : "較正中";
   // 見立ての文は「接戦(拮抗)・ロースコア寄り」のように2つの語を「・」で繋いだ形。語ごとに span で包むと辞書で訳せる
@@ -14337,7 +15142,7 @@ async function renderTodayPredictionsHero(reuseCached) {
       const d = new Date(p.kickoff);
       const t = d.toLocaleTimeString("ja-JP", { hour: "2-digit", minute: "2-digit" });
       const sameDay = d.toLocaleDateString("ja-JP") === new Date().toLocaleDateString("ja-JP");
-      return sameDay ? t : `${d.toLocaleDateString("ja-JP", { month: "numeric", day: "numeric" })} ${t}`;
+      return sameDay ? t : uiFmtDate(d, { month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit" });
     })() : "";
     const bestRibbon = o.best ? `<div class="best-ribbon">🎯 今日のベスト予想${o.bestWhy ? `<span class="best-why">${escapeHtml(o.bestWhy)}</span>` : ""}</div>` : "";
     const itemCls = `pred-item${o.best ? " is-best" : ""}`;
@@ -14349,7 +15154,7 @@ async function renderTodayPredictionsHero(reuseCached) {
     const scoreStr = (p.score && p.score.home !== null && p.score.home !== undefined) ? ` <strong>${Number(p.score.home)} - ${Number(p.score.away)}</strong>` : "";
     const actionsHtml = `<div class="pred-actions"><button class="ghost-btn pred-share-btn" type="button" data-share-idx="${todayPredShareItems.indexOf(p)}" style="padding:5px 12px; font-size:12px;">📸 画像でシェア</button>${
       /* v77(集客①): 検索エンジンにも載る試合個別ページへの導線(共有用URLにもなる) */
-      Number.isFinite(Number(p.fixtureId)) ? `<a class="ghost-btn" href="/match/${Number(p.fixtureId)}" style="padding:5px 12px; font-size:12px; text-decoration:none; display:inline-block;">🔗 この試合のページ</a>` : ""}</div>`;
+      (p.fixtureId != null && p.fixtureId !== "" && Number.isFinite(Number(p.fixtureId))) ? `<a class="ghost-btn" href="/match/${Number(p.fixtureId)}${uiIsNonJa() ? "?lang=" + encodeURIComponent(String(window.appLang || "")) : ""}" style="padding:5px 12px; font-size:12px; text-decoration:none; display:inline-block;">🔗 この試合のページ</a>` : ""}</div>`;
     return `
       <div class="${itemCls}">
         ${bestRibbon}${predRankBandHtml(p)}
@@ -14361,7 +15166,7 @@ async function renderTodayPredictionsHero(reuseCached) {
           ${predBarHtml(p)}
           ${predReasonLineHtml(p)}
           ${predAlertsHtml(p)}
-          ${predDetailsHtml(p, actionsHtml, Number.isFinite(Number(p.fixtureId)) ? "hero:" + Number(p.fixtureId) : "")}
+          ${predDetailsHtml(p, actionsHtml, (p.fixtureId != null && p.fixtureId !== "" && Number.isFinite(Number(p.fixtureId))) ? "hero:" + Number(p.fixtureId) : "")}
         </div>
       </div>`;
   };
@@ -14421,9 +15226,22 @@ async function renderTodayPredictionsHero(reuseCached) {
   if (shareBtn) {
     shareBtn.addEventListener("click", async () => {
       const bestP = best;
-      const text = bestP
-        ? window.t(`⚽ 今日のAI予想: ${(bestP.home && bestP.home.name) || ""} vs ${(bestP.away && bestP.away.name) || ""} → ${predWinnerLabelJa(bestP)}${bestP.predictedScoreline ? `(予想スコア ${bestP.predictedScoreline})` : ""} | サッカー分析AI`)
-        : window.t("⚽ 今日のAI予想 | サッカー分析AI");
+      // v104.4: 日本語以外では、文を部品(見出し・勝敗・予想スコア・アプリ名)ごとに訳して組み立てる。
+      //   以前は1つの長い文をまるごと訳そうとしていたため、型に当たらないクラブ名のときは日本語の文のまま共有されていた。
+      //   日本語の画面で共有される文は、これまでと1文字も変わらない
+      let text;
+      if (!bestP) {
+        text = uiIsNonJa() ? `⚽ ${window.t("今日のAI予想")} | ${window.t("サッカー分析AI")}` : "⚽ 今日のAI予想 | サッカー分析AI";
+      } else if (!uiIsNonJa()) {
+        text = `⚽ 今日のAI予想: ${(bestP.home && bestP.home.name) || ""} vs ${(bestP.away && bestP.away.name) || ""} → ${predWinnerLabelJa(bestP)}${bestP.predictedScoreline ? `(予想スコア ${bestP.predictedScoreline})` : ""} | サッカー分析AI`;
+      } else {
+        const sHome = (bestP.home && bestP.home.name) || "", sAway = (bestP.away && bestP.away.name) || "";
+        const sPick = bestP.predictedWinner === "home" ? (sHome ? window.t(`${sHome} 勝利`) : window.t("ホーム勝利"))
+          : bestP.predictedWinner === "away" ? (sAway ? window.t(`${sAway} 勝利`) : window.t("アウェイ勝利"))
+          : window.t("引き分け");
+        const sScore = bestP.predictedScoreline ? `${window.appLang === "zh" ? "" : " "}(${window.t("予想スコア")} ${bestP.predictedScoreline})` : "";
+        text = `⚽ ${window.t("今日のAI予想")}: ${sHome} vs ${sAway} → ${sPick}${sScore} | ${window.t("サッカー分析AI")}`;
+      }
       const url = location.origin + location.pathname;
       try {
         if (navigator.share) { await navigator.share({ title: window.t("サッカー分析AI"), text, url }); return; }
@@ -14492,6 +15310,31 @@ async function renderTodayPredictionsHero(reuseCached) {
   duelSyncResults().then((changed) => { if (changed) renderTodayPredictionsHero(true); }).catch(() => {});
 }
 
+// v104.4: 「よく使われた知識」の引用。以前は日本語の文を40字で切ってから出していたため、日本語以外の画面では
+//   切れた文が訳せず、日本語のまま残った。日本語以外では、文をまるごと訳してから切る。
+//   AI が日本語で書いた文(【AI…】で始まる知識)は、見出しだけ訳し、本文は原文のまま(その旨の添え書きつき)で出す。
+//   どちらでもない文(訳しきれない文)は、従来どおり日本語のまま切って出す。日本語の画面は、これまでと同じ
+function usedKnowledgeQuoteHtml(statement) {
+  const ja = String(statement || "");
+  const cut = (s, n) => (s.length > n ? s.slice(0, n) + "…" : s);
+  if (!uiIsNonJa()) return `<span>「${escapeHtml(cut(ja, 40))}」</span>`;
+  const clip = 'style="display:inline-block; max-width:min(52ch, 100%); overflow:hidden; text-overflow:ellipsis; white-space:nowrap; vertical-align:bottom;"';
+  const m = /^(【AI[^】]{1,30}】)\s*([\s\S]+)$/.exec(ja);
+  if (m) return `<span><span>${escapeHtml(m[1])}</span> <span>(原文)</span> <span data-no-tr="1" lang="ja" title="${escapeHtml(m[2])}" ${clip}>${escapeHtml(m[2])}</span></span>`;
+  return `<span ${clip}>${escapeHtml(ja)}</span>`;
+}
+// v104.4: 「知識が増えなかった日の原因」の内訳。サーバーが項目ごとの形(detailGroups)を返すときは、
+//   見出し(件数)・影響・記録の例を別々の要素にする(日本語以外の画面で、1つずつ訳せるように)。文字の並びは detailJa と同じ
+function zeroCauseDetailHtml(c) {
+  if (!c) return "";
+  const groups = Array.isArray(c.detailGroups) ? c.detailGroups.filter((g) => g && g.titleJa) : [];
+  if (!groups.length) return escapeHtml(c.detailJa || "");
+  const parts = groups.map((g) => {
+    const ex = (Array.isArray(g.examples) ? g.examples : []).map((x) => `<span>${escapeHtml(String(x))}</span>`).join(" / ");
+    return `<span>${escapeHtml(`${g.titleJa}(${Number(g.count) || 0}件):`)}</span> <span>${escapeHtml(g.effectJa || "")}</span>${ex ? ` <span>例:</span> ${ex}` : ""}`;
+  });
+  return parts.join(" ") + (c.detailTailJa ? ` <span>${escapeHtml(c.detailTailJa)}</span>` : "");
+}
 async function renderDailyReportWidget() {
   const summaryEl = document.getElementById("dailyReportSummary");
   const detailsEl = document.getElementById("dailyReportDetails");
@@ -14696,7 +15539,7 @@ async function renderDailyReportWidget() {
   const answerabilityHtml = ans
     ? `<div style="margin-top:8px;"><strong>🎓 AIが答えられるようになったこと(累計${num(ans.improvedCount)}件)</strong>
         ${(ans.latestEvents && ans.latestEvents.length)
-          ? `<ul style="margin:4px 0 0 1em; padding:0;">${ans.latestEvents.map((e) => `<li class="value-note">${escapeHtml(e.subjectJa || "")}: 実データの裏付け ★${Number(e.fromStars)}→★${Number(e.toStars)}(${e.firstAt ? new Date(e.firstAt).toLocaleDateString("ja-JP", { month: "numeric", day: "numeric" }) : "?"}→${e.at ? new Date(e.at).toLocaleDateString("ja-JP", { month: "numeric", day: "numeric" }) : "?"})</li>`).join("")}</ul>`
+          ? `<ul style="margin:4px 0 0 1em; padding:0;">${ans.latestEvents.map((e) => `<li class="value-note">${escapeHtml(e.subjectJa || "")}: 実データの裏付け ★${Number(e.fromStars)}→★${Number(e.toStars)}(${e.firstAt ? uiFmtDate(new Date(e.firstAt), { month: "numeric", day: "numeric" }) : "?"}→${e.at ? uiFmtDate(new Date(e.at), { month: "numeric", day: "numeric" }) : "?"})</li>`).join("")}</ul>`
           : `<div class="value-note">まだ改善イベントはありません(同じ対象への質問の裏付けが★2以上増えたときに、ここへ自動記録されます)。</div>`}
         <div class="value-note" style="opacity:.8;">${escapeHtml(ans.noteJa || "")}</div>
       </div>`
@@ -14725,7 +15568,7 @@ async function renderDailyReportWidget() {
       : "";
     const historyHtml = siHistory
       ? `<div class="value-note" style="margin-top:4px;">📜 この${siHistory.periodDays}日間の自己改善: 記録${siHistory.totalEvents}件(変更${(siHistory.counts && siHistory.counts.change) || 0}・効果測定${(siHistory.counts && siHistory.counts.evaluation) || 0}・差し戻し${(siHistory.counts && siHistory.counts.revert) || 0})</div>
-         ${(siHistory.latest && siHistory.latest.length) ? `<ul style="margin:4px 0 0 1em; padding:0;">${siHistory.latest.slice(0, 5).map((e) => `<li class="value-note" style="opacity:.9;">${e.at ? new Date(e.at).toLocaleDateString("ja-JP", { month: "numeric", day: "numeric" }) : ""} [${escapeHtml(e.type || "")}] ${escapeHtml(e.summaryJa || "")}</li>`).join("")}</ul>` : ""}`
+         ${(siHistory.latest && siHistory.latest.length) ? `<ul style="margin:4px 0 0 1em; padding:0;">${siHistory.latest.slice(0, 5).map((e) => `<li class="value-note" style="opacity:.9;"><span>${e.at ? uiFmtDate(new Date(e.at), { month: "numeric", day: "numeric" }) : ""}</span> [${escapeHtml(e.type || "")}] ${escapeHtml(e.summaryJa || "")}</li>`).join("")}</ul>` : ""}`
       : "";
     // ---- v78(2026年9月1日・利用者の承認 案4): リーグ別の常設実測表 ----
     //   夜間の学習が集計済みの数値を表示するだけ(このカードは新しい計算をしない)。
@@ -14784,7 +15627,7 @@ async function renderDailyReportWidget() {
             ? `<ul style="margin:4px 0 0 1em; padding:0;">${(kc.contributionRanking || []).slice(0, 5).map((r) => `<li class="value-note">${r.rank}位 ${escapeHtml(r.featureLabelJa)}(寄与${sign(r.contribution)})← 供給元: ${escapeHtml((r.knowledgeSourcesJa || []).join("、"))}</li>`).join("")}</ul>`
             : `<div class="value-note">${escapeHtml(kc.contributionReasonJa || "")}</div>`}
           ${(kc.usageRanking && kc.usageRanking.length)
-            ? `<div class="value-note" style="margin-top:4px;">📖 よく使われた知識: ${kc.usageRanking.slice(0, 3).map((r) => `「${escapeHtml(String(r.statement || "").slice(0, 40))}${String(r.statement || "").length > 40 ? "…" : ""}」(${r.usageCount}回)`).join(" / ")}</div>`
+            ? `<div class="value-note" style="margin-top:4px;"><span>📖 よく使われた知識:</span> ${kc.usageRanking.slice(0, 3).map((r) => `${usedKnowledgeQuoteHtml(r.statement)}<span>(${r.usageCount}回)</span>`).join(" / ")}</div>`
             : ""}
           <div class="value-note" style="opacity:.75; margin-top:4px;">${escapeHtml(kc.methodologyJa || "")}</div>
         </div>`
@@ -14828,7 +15671,7 @@ async function renderDailyReportWidget() {
           //   一度も画面に出ていなかった(説明の1文だけが出ていた)。数値はサーバーの実測のまま出す。
           const items = Array.isArray(wi.items) ? wi.items.filter((it) => it && it.shift) : [];
           if (!items.length) return "";
-          const sg = (v, unit) => (Number.isFinite(Number(v)) ? `${Number(v) > 0 ? "+" : ""}${Number(v)}${unit}` : "—");
+          const sg = (v, unit) => ((v != null && v !== "" && Number.isFinite(Number(v))) ? `${Number(v) > 0 ? "+" : ""}${Number(v)}${unit}` : "—");
           const rows = items.slice(0, 3).map((it) => {
             const sh = it.shift;
             const ver = (Number.isFinite(it.weightsVersionFrom) && Number.isFinite(it.weightsVersionTo)) ? ` <span>学習v</span>${it.weightsVersionFrom}→${it.weightsVersionTo}` : "";
@@ -14858,7 +15701,7 @@ async function renderDailyReportWidget() {
         ${mt.adopted === true ? `<div class="value-note" style="color:var(--good);">✅ 新しいパラメータを採用しました。</div>`
           : mt.adopted === false ? `<div class="value-note">⏸️ 今回は採用を見送りました(現状のモデルを維持)。</div>` : ""}
         ${Array.isArray(mt.secondaryGains) && mt.secondaryGains.length ? `<div class="value-note"><span>副次的な改善</span>: ${mt.secondaryGains.map((g) => `<span>${escapeHtml(String(g))}</span>`).join("、")}</div>` : ""}
-        ${cvLeagueTableHtml || (mt.leagueTableJa ? `<pre class="value-note" style="white-space:pre-wrap; overflow-x:auto; margin:4px 0 0;">${escapeHtml(mt.leagueTableJa)}</pre>` : "")}
+        ${cvLeagueTableHtml || (mt.leagueTableJa ? (mdTableHtml(mt.leagueTableJa) || `<pre class="value-note" style="white-space:pre-wrap; overflow-x:auto; margin:4px 0 0;">${escapeHtml(mt.leagueTableJa)}</pre>`) : "")}
       </div>`
     : "";
 
@@ -14982,8 +15825,11 @@ function smarterQuestionBlock(it, esc) {
   // AI自身の言葉(クラブへの見解)が変わった場合
   if (it.aiWordsChanged && it.aiWordsYesterday && it.aiWordsToday) {
     rows.push(`<div class="smarter-line"><span class="smarter-tag smarter-tag-ai">AI自身の見方</span></div>`);
-    rows.push(`<div class="smarter-quote"><div><span class="muted">昨日:</span> ${esc(it.aiWordsYesterday)}</div>
-      <div style="margin-top:4px;"><span class="muted">今日:</span> <b>${esc(it.aiWordsToday)}</b></div></div>`);
+    // v104.4: AI が日本語で書いた文章(クラブへの見解)は、機械で訳して意味を変えないよう、原文のまま出す。
+    //   日本語以外の画面では、翻訳の対象から外し(data-no-tr)、原文であることを1行添える(訳し漏れに見えないように)
+    const aiWordsAttr = uiIsNonJa() ? ' data-no-tr="1" lang="ja"' : "";
+    rows.push(`<div class="smarter-quote"><div><span class="muted">昨日:</span> <span${aiWordsAttr}>${esc(it.aiWordsYesterday)}</span></div>
+      <div style="margin-top:4px;"><span class="muted">今日:</span> <b${aiWordsAttr}>${esc(it.aiWordsToday)}</b></div>${uiIsNonJa() ? `<div class="value-note" style="margin-top:4px;">※ AIが書いた文章は、原文(日本語)のまま表示しています。</div>` : ""}</div>`);
   }
 
   if (!rows.length) {
@@ -15249,12 +16095,51 @@ async function renderDailyDiff() {
    読み出しだけで、この画面は新しい計算を起こさない。
    理由は答え合わせ時に実測データから機械的に分類済み(作文ではない)。
    ================================================================ */
-// v104.1(総点検・第2回): 週間まとめの期間「11月9日(月)〜11月15日(日)」は、日本語以外の画面では「11/9 – 11/15」の形で出す
+// v104.1(総点検・第2回): 週間まとめの期間「11月9日(月)〜11月15日(日)」は、日本語以外の画面では曜日を外した短い形で出す
 //   (曜日の漢字1文字は辞書で訳せないため、期間がまるごと日本語のまま残っていた)。日本語の画面では元のまま。
+// v104.4: 日付を、画面の言語の書き方で出す。opts は toLocaleString("ja-JP", opts) に渡していたものと同じ(month・day は "numeric")。
+//   日本語・中国語の画面は、これまでと同じ文字(「12/6」「12/6 21:00」)。英語は「Dec 6」「Dec 6, 21:00」、スペイン語は「6 dic」「6 dic, 21:00」。
+//   (「12/6」は、スペイン語などでは 6月12日 と読めてしまうため、月を名前で出す。うまく作れないときは、これまでの文字に戻す)
+function uiFmtDate(d, opts) {
+  const ja = d.toLocaleString("ja-JP", opts);
+  let L = "";
+  try { L = String(window.appLang || ""); } catch (e) { L = ""; }
+  if (L !== "en" && L !== "es") return ja;
+  const EN = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+  const ES = ["ene", "feb", "mar", "abr", "may", "jun", "jul", "ago", "sept", "oct", "nov", "dic"];
+  try {
+    if (!opts || opts.month !== "numeric" || opts.day !== "numeric" || opts.year) return ja;
+    const o = { month: "numeric", day: "numeric" };
+    if (opts.timeZone) o.timeZone = opts.timeZone;
+    if (opts.hour) { o.hour = "2-digit"; o.minute = "2-digit"; o.hourCycle = "h23"; }
+    const parts = {};
+    new Intl.DateTimeFormat("en-US", o).formatToParts(d).forEach((p) => { parts[p.type] = p.value; });
+    const mo = Number(parts.month), day = Number(parts.day);
+    if (!(mo >= 1 && mo <= 12) || !(day >= 1 && day <= 31)) return ja;
+    const md = L === "es" ? `${day} ${ES[mo - 1]}` : `${EN[mo - 1]} ${day}`;
+    if (!opts.hour) return md;
+    // 時刻は24時間で出す。古いブラウザが 12時間の形(午前/午後つき)や「24時」で返したときは、24時間の 0〜23 時に直す
+    let hNum = Number(parts.hour);
+    if (parts.dayPeriod) hNum = (hNum % 12) + (/p/i.test(String(parts.dayPeriod)) ? 12 : 0);
+    if (hNum === 24) hNum = 0;
+    const hh = String(hNum).padStart(2, "0"), mm = String(parts.minute == null ? "" : parts.minute).padStart(2, "0");
+    if (!Number.isInteger(hNum) || hNum < 0 || hNum > 23 || !/^[0-9]{2}$/.test(mm)) return ja;
+    return `${md}, ${hh}:${mm}`;
+  } catch (e) { return ja; }
+}
 function digestPeriodLabel(periodJa) {
   const s = String(periodJa || "");
   if (!uiIsNonJa()) return s;
-  return s.replace(/(\d{1,2})月(\d{1,2})日(?:\([^)]*\))?/g, "$1/$2").replace(/〜/g, " – ");
+  // v104.4: 月は名前で出す(「11/9」は、月/日 とも 日/月 とも読めるため)
+  const L = String(window.appLang || "");
+  const EN = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+  const ES = ["ene", "feb", "mar", "abr", "may", "jun", "jul", "ago", "sept", "oct", "nov", "dic"];
+  return s.replace(/(\d{1,2})月(\d{1,2})日(?:\([^)]*\))?/g, (m0, mo, d) => {
+    const i = Number(mo) - 1, day = Number(d);
+    if (L === "zh") return `${Number(mo)}月${day}日`;
+    if (L === "es") return ES[i] ? `${day} ${ES[i]}` : `${day}/${Number(mo)}`;
+    return EN[i] ? `${EN[i]} ${day}` : `${Number(mo)}/${day}`;
+  }).replace(/〜/g, " – ");
 }
 function reflClubJa(en) {
   if (!en) return "";
@@ -15263,6 +16148,39 @@ function reflClubJa(en) {
   if (uiIsNonJa()) return en;
   for (const [ja, e] of Object.entries(UNIVERSE_CLUB_JA_TO_EN)) { if (e === en) return ja; }
   return en;
+}
+// v104.4: Markdown の表(「| 見出し | 見出し |」の行が並んだ文字)を、HTML の表にする。
+//   表として読めないとき(行が2つ未満)は空文字を返す(呼び出し側が、これまでどおりの表示に戻す)。
+//   数字だけの列は右寄せ。表の外の行(注記)は、表の下にそのまま出す。値は1文字も変えない
+function mdTableHtml(md) {
+  const lines = String(md || "").split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
+  const rows = [], notes = [];
+  for (const l of lines) {
+    if (/^\|.*\|$/.test(l)) {
+      const cells = l.slice(1, -1).split("|").map((c) => c.trim());
+      if (cells.length && cells.every((c) => /^:?-{2,}:?$/.test(c))) continue; // 見出しと中身のあいだの区切りの行
+      rows.push(cells);
+    } else notes.push(l);
+  }
+  if (rows.length < 2) return "";
+  const nCol = rows[0].length;
+  const isNum = (c) => c !== "" && /^[\d\s.,%+\-−–—→↑↓()]+$/.test(c);
+  // 列ごとに、中身(見出しを除く)がすべて数字なら右寄せ
+  const right = [];
+  for (let i = 0; i < nCol; i++) right.push(rows.slice(1).every((r) => r[i] === undefined || r[i] === "" || isNum(r[i])));
+  const cell = (tag, c, i) => `<${tag} style="text-align:${right[i] ? "right" : "left"}; padding:3px ${i === nCol - 1 ? "0" : "10px"} 3px ${i === 0 ? "0" : "10px"};${i === 0 && tag === "td" ? " white-space:normal; min-width:9em;" : ""}">${escapeHtml(c === undefined ? "" : String(c))}</${tag}>`;
+  const tr = (tag, r) => `<tr style="border-bottom:1px solid var(--border);">${Array.from({ length: nCol }, (_, i) => cell(tag, r[i], i)).join("")}</tr>`;
+  return `<div style="overflow-x:auto; margin-top:6px;"><table class="cv-league-table" style="border-collapse:collapse; font-size:12px; white-space:nowrap;">${tr("th", rows[0])}${rows.slice(1).map((r) => tr("td", r)).join("")}</table></div>`
+    + notes.map((n) => `<div class="value-note" style="margin-top:3px;">${escapeHtml(n)}</div>`).join("");
+}
+// v104.4: サーバーの応答から、画面に出してよい案内文だけを取り出す。
+//   英語の内部コード(error: "internal error" など)は出さない(どの言語の画面でも意味が伝わらず、訳もできない)。
+//   日本語で書かれた案内(回数制限の案内など)は、これまでどおり出す
+function humanReasonOf(data) {
+  if (!data) return null;
+  const s = data.reasonJa || data.noteJa || data.messageJa || null;
+  if (s) return String(s);
+  return (typeof data.error === "string" && /[ぁ-んァ-ヶ一-龥]/.test(data.error)) ? data.error : null;
 }
 function uiIsNonJa() { try { return !!(window.appLang && window.appLang !== "ja"); } catch (e) { return false; } }
 /** 表示するクラブ名: 日本語の画面は日本語名、それ以外の言語は英語名(サーバーは teamJa / teamEn の両方を返す) */
@@ -15281,7 +16199,7 @@ function teamLabel(x, fallback) {
 function accuracyHeadlineHtml() {
   const hb = reflHeadlineForHero;
   const title = `🎯 <strong class="acc-title"><span>このAIの的中率(実測)</span></strong>`;
-  if (hb && Number.isFinite(Number(hb.hitRatePct)) && Number(hb.n) > 0) {
+  if (hb && (hb.hitRatePct != null && hb.hitRatePct !== "" && Number.isFinite(Number(hb.hitRatePct))) && Number(hb.n) > 0) {
     const scope = hb.scope === "learned" ? "学習した大会の公式戦" : "公式戦";
     return `${title}: <strong class="acc-fig">${Number(hb.hitRatePct)}<small>%</small></strong><span class="value-note acc-note"><span>${Number(hb.n)}件中${Number(hb.hits)}件的中</span> ・ <span>${scope}</span></span>`;
   }
@@ -15292,7 +16210,7 @@ function accuracyHeadlineHtml() {
 /** v104.3: 的中と外れの内訳(細い棒+件数)。見出しと同じ実測(hits / n)から。数字が無いあいだは何も出さない */
 function accuracySplitHtml() {
   const hb = reflHeadlineForHero;
-  if (!hb || !Number.isFinite(Number(hb.hits)) || !(Number(hb.n) > 0)) return "";
+  if (!hb || !(hb.hits != null && hb.hits !== "" && Number.isFinite(Number(hb.hits))) || !(Number(hb.n) > 0)) return "";
   const hits = Number(hb.hits), misses = Number(hb.n) - hits;
   if (!(misses >= 0)) return "";
   return `${VZ.seg([{ cls: "hit", value: hits }, { cls: "miss", value: misses }])}<div class="vz-hm"><span><i class="vz-st vz-hit" aria-hidden="true">${VZ.IC.check}</i><span>的中</span><b>${hits}</b><span>件</span></span><span><i class="vz-st vz-miss" aria-hidden="true">${VZ.IC.cross}</i><span>外れ</span><b>${misses}</b><span>件</span></span></div>`;
@@ -15306,7 +16224,7 @@ function applyReflHeadlineToAccuracyCard() {
 function applyReflHeadlineToHeroLink() {
   const link = document.getElementById("predsToReflectionsLink");
   const hb = reflHeadlineForHero;
-  if (!link || !hb || !Number.isFinite(Number(hb.hitRatePct))) return;
+  if (!link || !hb || !(hb.hitRatePct != null && hb.hitRatePct !== "" && Number.isFinite(Number(hb.hitRatePct)))) return;
   link.textContent = `🙈 実測の的中率 ${Number(hb.hitRatePct)}%(${Number(hb.hits)}/${Number(hb.n)}件)— 外れも含む全試合の採点記録を見る`;
 }
 async function renderReflectionsCard() {
@@ -15383,7 +16301,7 @@ async function renderReflectionsCard() {
     const kp = [];
     if (lsHead && ls && ls.unlearned && Number(ls.unlearned.n) > 0) kp.push({ label: "学習していない大会(参考)", value: Number(ls.unlearned.hitRatePct), unit: "%", sub: `(${Number(ls.unlearned.hits)}/${Number(ls.unlearned.n)}件)` });
     if (offSl && Number(offSl.n) > 0 && offSl.hitRatePct !== null && offSl.hitRatePct !== undefined) kp.push({ label: "スコアまで的中(何対何)", value: Number(offSl.hitRatePct), unit: "%", sub: `(${Number(offSl.hits)}/${Number(offSl.n)}件)` });
-    const stBest = d.streak && d.streak.official && Number.isFinite(Number(d.streak.official.best)) ? Number(d.streak.official.best) : null;
+    const stBest = d.streak && d.streak.official && (d.streak.official.best != null && d.streak.official.best !== "" && Number.isFinite(Number(d.streak.official.best))) ? Number(d.streak.official.best) : null;
     // この「最長」は、サーバーが保存している範囲の中での最長(これまでの全期間の記録ではない)。ホームの帯と同じ言葉「保存範囲内」を添える
     if (stBest !== null) kp.push({ label: "連続的中の最長", value: stBest, unit: "連続", sub: "(保存範囲内)" });
     if (kp.length) parts.push(`<div class="vz-under">${VZ.kpi(kp, "vz-sm")}</div>`);
@@ -15403,7 +16321,7 @@ async function renderReflectionsCard() {
     // v71: 見出しを学習済み大会に譲ったときは、従来の混合値をこの内訳に移して出し続ける
     //   (数字を消さない。実力の数字と参考の数字の置き場所を入れ替えるだけ)。
     // v102: 大会の数は決め打ちにしない(サーバーが、保存済みの学習データに入っている大会を数えて返す)
-    const learnedLabel = Number.isFinite(Number(ls.learnedCount)) && Number(ls.learnedCount) > 0 ? `学習した大会(${Number(ls.learnedCount)}大会)` : "学習した大会(15大会)";
+    const learnedLabel = (ls.learnedCount != null && ls.learnedCount !== "" && Number.isFinite(Number(ls.learnedCount))) && Number(ls.learnedCount) > 0 ? `学習した大会(${Number(ls.learnedCount)}大会)` : "学習した大会(15大会)";
     const brk = [rowOf(learnedLabel, ls.learned), rowOf("学習していない大会(参考)", ls.unlearned),
       (lsHead && off && off.n > 0) ? rowOf("全大会混合(公式戦全体)", { n: off.n, hits: off.hits, hitRatePct: off.hitRatePct }) : null].filter(Boolean);
     parts.push(`<div class="vz-divide">
@@ -15429,7 +16347,7 @@ async function renderReflectionsCard() {
         ? `<ul class="smarter-list" style="margin-top:4px;">${it.reasons.map((r) =>
           `<li><b>${esc(r.labelJa)}</b>${r.detailJa ? `<div class="value-note" style="margin:1px 0 4px;">${esc(r.detailJa)}</div>` : ""}</li>`).join("")}</ul>`
         : `<div class="value-note" style="margin-top:2px;">${esc(it.noReasonJa || "")}</div>`;
-      const when = it.kickoff ? new Date(it.kickoff).toLocaleDateString("ja-JP", { month: "numeric", day: "numeric" }) : "";
+      const when = it.kickoff ? uiFmtDate(new Date(it.kickoff), { month: "numeric", day: "numeric" }) : "";
       const refTag = it.official === false
         ? ` <span class="smarter-tag smarter-tag-ai" title="${esc(it.referenceJa || "")}">参考(親善など)</span>`
         : (it.learnedCompetition === false
@@ -15544,7 +16462,7 @@ async function renderMyClubCardWith(clubEn) {
   if (d.nextPrediction) {
     const np = d.nextPrediction;
     // v49: 「日本時間」と書く以上、端末のタイムゾーンに関わらず本当に日本時間で出す
-    const when = np.kickoff ? new Date(np.kickoff).toLocaleString("ja-JP", { timeZone: "Asia/Tokyo", month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit" }) : "";
+    const when = np.kickoff ? uiFmtDate(new Date(np.kickoff), { timeZone: "Asia/Tokyo", month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit" }) : "";
     parts.push(`<div class="vz-note-box" style="margin:8px 0 0;">
       <div class="value-note">次の試合(日本時間 ${esc(when)})${np.official === false ? ' <span class="smarter-tag smarter-tag-ai">参考(親善など)</span>' : ""}</div>
       <div style="margin-top:2px;"><strong>${esc(myClubName(np.homeEn))} vs ${esc(myClubName(np.awayEn))}</strong></div>
@@ -15557,7 +16475,7 @@ async function renderMyClubCardWith(clubEn) {
   if (d.condition) {
     const c = d.condition;
     const bits = [];
-    if (c.standings) bits.push(`リーグ順位 <strong>${Number(c.standings.position)}位</strong>${Number.isFinite(Number(c.standings.points)) ? `(勝点${Number(c.standings.points)})` : ""}<span class="value-note">・${Number(c.standings.agoDays)}日前の実測</span>`);
+    if (c.standings) bits.push(`リーグ順位 <strong>${Number(c.standings.position)}位</strong>${(c.standings.points != null && c.standings.points !== "" && Number.isFinite(Number(c.standings.points))) ? `(勝点${Number(c.standings.points)})` : ""}<span class="value-note">・${Number(c.standings.agoDays)}日前の実測</span>`);
     if (c.injuries) bits.push(`負傷・出場停止 <strong>${Number(c.injuries.count)}人</strong>${(c.injuries.players || []).length ? `(${c.injuries.players.map(esc).join("・")}ほか)` : ""}<span class="value-note">・${Number(c.injuries.agoHours)}時間前の実測</span>`);
     if (c.form) bits.push(`直近フォームスコア <strong>${Number(c.form.score)}</strong><span class="value-note">・${Number(c.form.agoHours)}時間前の実測</span>`);
     if (bits.length) parts.push(`<div style="margin-top:8px;">${bits.map((b) => `<div style="margin:2px 0;">${b}</div>`).join("")}</div>`);
@@ -15569,8 +16487,8 @@ async function renderMyClubCardWith(clubEn) {
     parts.push(`<div style="margin-top:8px;"><span class="value-note">このクラブが絡む試合でのAIの成績: </span><strong>${Number(rec.n)}件中${Number(rec.hits)}件的中(${Number(rec.hitRatePct)}%)</strong> <span class="value-note">${offTxt}</span></div>`);
     if (rec.last && rec.last.length) {
       parts.push(`<div style="margin-top:4px;">${rec.last.map((r) => {
-        const when = r.kickoff ? new Date(r.kickoff).toLocaleDateString("ja-JP", { timeZone: "Asia/Tokyo", month: "numeric", day: "numeric" }) : "";
-        return `<div class="value-note" style="margin:2px 0;">${r.correct ? "⭕" : "❌"} ${esc(when)} ${esc(myClubName(r.homeEn))} ${r.actualScore ? esc(r.actualScore) : "-"} ${esc(myClubName(r.awayEn))}${r.official === false ? ' <span class="smarter-tag smarter-tag-ai">参考</span>' : ""}</div>`;
+        const when = r.kickoff ? uiFmtDate(new Date(r.kickoff), { timeZone: "Asia/Tokyo", month: "numeric", day: "numeric" }) : "";
+        return `<div class="value-note" style="margin:2px 0;">${r.correct ? "⭕" : "❌"} <span>${esc(when)}</span> ${esc(myClubName(r.homeEn))} ${r.actualScore ? esc(r.actualScore) : "-"} ${esc(myClubName(r.awayEn))}${r.official === false ? ' <span class="smarter-tag smarter-tag-ai">参考</span>' : ""}</div>`;
       }).join("")}</div>`);
     }
   } else {
@@ -15598,16 +16516,28 @@ function buildDigestShareImage(dg) {
   ctx.font = "26px sans-serif"; ctx.fillStyle = "#9fd6bd";
   ctx.fillText(digestPeriodLabel(dg.periodJa), 60, 130);
   ctx.fillStyle = "#ffffff"; ctx.font = "bold 34px sans-serif";
-  const line = (t, y, color, font) => { ctx.fillStyle = color || "#ffffff"; ctx.font = font || "28px sans-serif"; ctx.fillText(String(t).slice(0, 40), 60, y); };
+  // v104.4: 以前は「40文字」で切っていた。日本語以外の文は日本語より文字数が多く、文の途中(単語の途中)で切れていた。
+  //   逆に日本語の太い見出しは、40文字に満たなくても画像の右端からはみ出し得た。
+  //   画像の幅に収まるかを実際の文字幅で測り、収まらないときだけ、収まる所まで詰めて末尾を「…」にする
+  const lineMaxW = W - 120;
+  const line = (t, y, color, font) => {
+    ctx.fillStyle = color || "#ffffff"; ctx.font = font || "28px sans-serif";
+    let s = String(t);
+    if (ctx.measureText(s).width > lineMaxW) {
+      while (s.length > 1 && ctx.measureText(s + "…").width > lineMaxW) s = s.slice(0, -1);
+      s = s.replace(/\s+$/, "") + "…";
+    }
+    ctx.fillText(s, 60, y);
+  };
   line(window.t(dg.summary && dg.summary.n ? `今週の成績: ${dg.summary.hits}勝 / ${dg.summary.n}試合(${dg.summary.hitRatePct}%)` : "今週は答え合わせ対象の試合なし"), 200, "#ffffff", "bold 34px sans-serif");
   if (dg.bestHit) {
     line(window.t("🎯 ベスト的中"), 265, "#7fe0ae", "bold 27px sans-serif");
-    line(dg.bestHit.matchJa || "", 305, "#ffffff", "27px sans-serif");
+    line(window.t(dg.bestHit.matchJa || ""), 305, "#ffffff", "27px sans-serif"); // v104.4: 試合名(クラブ名)も選んだ言語に
     if (dg.bestHit.marketPctForPick !== null) line(window.t(`市場は${dg.bestHit.marketPctForPick}%しか見ていなかった`), 342, "#9fd6bd", "24px sans-serif");
   }
   if (dg.worstMiss) {
     line(window.t("🙈 一番の外れ(隠しません)"), 410, "#f2b8b5", "bold 27px sans-serif");
-    line(dg.worstMiss.matchJa || "", 450, "#ffffff", "27px sans-serif");
+    line(window.t(dg.worstMiss.matchJa || ""), 450, "#ffffff", "27px sans-serif"); // v104.4: 同上
     if (dg.worstMiss.reasonJa) line(window.t(`理由: ${dg.worstMiss.reasonJa}`), 487, "#e8c4c2", "24px sans-serif");
   }
   line(window.t("外したら、理由まで正直に話すサッカーAI"), 585, "#9fd6bd", "24px sans-serif");
@@ -15659,13 +16589,13 @@ async function renderDigestCard() {
   }
   if (dg.upcoming && dg.upcoming.length) {
     parts.push(`<div style="margin-top:6px;">📅 <strong>来週の注目:</strong>${dg.upcoming.map((u) => {
-      const when = u.kickoff ? new Date(u.kickoff).toLocaleDateString("ja-JP", { timeZone: "Asia/Tokyo", month: "numeric", day: "numeric" }) : "";
+      const when = u.kickoff ? uiFmtDate(new Date(u.kickoff), { timeZone: "Asia/Tokyo", month: "numeric", day: "numeric" }) : "";
       // v104.1(総点検): 以前は1つの文字列だったため、日本語以外の画面で「…— AI予想: レアル・ベティスの win」と
       //   英語と日本語が混ざっていた。部品ごとに分け、クラブ名は英語名があればそれを使う(古い保存分は日本語名のまま)。
       const nonJa = uiIsNonJa() && u.homeEn && u.awayEn;
       const match = nonJa ? `${u.homeEn} vs ${u.awayEn}` : u.matchJa;
       const pred = (nonJa && u.predictedWinner) ? (u.predictedWinner === "draw" ? "引き分け" : `${u.predictedWinner === "home" ? u.homeEn : u.awayEn}の勝利`) : u.predictedJa;
-      return `<div class="value-note" style="margin:2px 0;">${esc(when)} ${esc(match)} — <span>AI予想</span>: <span>${esc(pred)}</span>${u.official === false ? "<span>(参考)</span>" : ""}</div>`;
+      return `<div class="value-note" style="margin:2px 0;"><span>${esc(when)}</span> ${esc(match)} — <span>AI予想</span>: <span>${esc(pred)}</span>${u.official === false ? "<span>(参考)</span>" : ""}</div>`;
     }).join("")}</div>`);
   }
   parts.push(`<div style="margin-top:8px;"><button class="apply-btn pred-share-btn" id="digestShareBtn" style="margin-top:0; width:auto; padding:7px 14px;">📸 画像でシェア</button></div>`);
@@ -15966,7 +16896,7 @@ async function psLoadFacets() {
         //   利用者が「100クラブぶん入っている」と誤解するので、実数を書く。
         // サーバーが数えた実数を使う(画面側で数え直すとフィールド名の
         // 取り違えのような事故が起きる。実際に1度起こした)
-        const withPlayers = Number.isFinite(Number(data.clubsWithPlayers))
+        const withPlayers = (data.clubsWithPlayers != null && data.clubsWithPlayers !== "" && Number.isFinite(Number(data.clubsWithPlayers)))
           ? Number(data.clubsWithPlayers)
           : (data.clubs || []).filter((c) => Number(c.playerCount) > 0).length;
         const total = Number(data.totalClubs) || (data.clubs || []).length;
@@ -16024,7 +16954,7 @@ async function psSearch(page, append) {
   psState.loading = false;
   if (!data || !data.ok) {
     psState.autoLoadDisabled = true;
-    const msg = psEsc((data && (data.reasonJa || data.error)) || "サーバーに接続できませんでした。");
+    const msg = psEsc(humanReasonOf(data) || "サーバーに接続できませんでした。"); // v104.4: 英語の内部コードは出さない
     if (results && !append) results.innerHTML = `<div class="muted" style="grid-column:1/-1">${msg}</div>`;
     if (more) more.innerHTML = `<button class="ghost-btn" id="psRetryBtn" type="button">もう一度試す</button>`;
     const rb = document.getElementById("psRetryBtn");
@@ -16267,7 +17197,7 @@ async function psOpenDetail(id, opts) {
 
   // ---- v104.3: 図にするための下ごしらえ(作るのは見せ方だけ。値はサーバーの実測をそのまま) ----
   const pcts = a.percentiles || {};
-  const pctOf = (k) => { const x = pcts[k]; return (x && x.measurable && !x.tieDominant && Number.isFinite(Number(x.percentile))) ? x : null; };
+  const pctOf = (k) => { const x = pcts[k]; return (x && x.measurable && !x.tieDominant && (x.percentile != null && x.percentile !== "" && Number.isFinite(Number(x.percentile)))) ? x : null; };
   // 「上位◯%/下位◯%」: サーバーが noteJa(「同じFW(フォワード)279人の中で上位1%」)に書いている順位と同じ計算
   const rankLabelOf = (pct) => { const top = Math.max(1, 100 - Number(pct)); return top <= 50 ? `上位${top}%` : `下位${Math.max(1, 100 - top)}%`; };
   const pillOf = (k) => { const x = pctOf(k); return x ? [VZ.band(x.percentile), rankLabelOf(x.percentile)] : null; };
@@ -16467,7 +17397,7 @@ function psCompareDuoHtml(data, players) {
     const vals = m.values || [];
     const a = txt(vals[0], m.digits), b = txt(vals[1], m.digits);
     const note = m.comparableJa || (m.missingCount ? `${m.missingCount}人ぶん未取得` : "");
-    if (a !== null && b !== null && Number.isFinite(Number(vals[0])) && Number.isFinite(Number(vals[1]))) {
+    if (a !== null && b !== null && (vals[0] != null && vals[0] !== "" && Number.isFinite(Number(vals[0]))) && (vals[1] != null && vals[1] !== "" && Number.isFinite(Number(vals[1])))) {
       return VZ.cmpRow({ label: m.labelJa, note, h: Number(vals[0]), a: Number(vals[1]), hs: a, as: b, lead: m.bestIndex === 0 ? "h" : m.bestIndex === 1 ? "a" : "none" });
     }
     const cell = (x) => x !== null ? psEsc(x) : '<span class="muted">未取得</span>';

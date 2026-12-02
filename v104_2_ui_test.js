@@ -103,7 +103,7 @@ const P_BASE = {
   confidence: { displayPct: 63, rawPct: 61, calibrated: true, basisN: 40, gapPt: 2, outOfRange: false },
   factors: [{ labelJa: "直近フォーム", stars: 4 }], learnedCompetition: true,
 };
-const tier = (rank, extra) => ({ rank, labelJa: { S: "確信", A: "有力", B: "やや優勢", skip: "見送り" }[rank], confPct: { S: 74, A: 63, B: 55, skip: 44 }[rank], stamped: true, record: { basis: "forward", window: "all", n: 30, hits: 20, hitPct: 66.7 }, ...(extra || {}) });
+const tier = (rank, extra) => ({ rank, labelJa: { S: "確信", A: "有力", B: "やや優勢", skip: "自信なし" }[rank], confPct: { S: 74, A: 63, B: 55, skip: 44 }[rank], stamped: true, record: { basis: "forward", window: "all", n: 30, hits: 20, hitPct: 66.7 }, ...(extra || {}) });
 
 (async () => {
   console.log("■ 1. 画面から外したもの(地力ランキング・試合分析AI・仮の対戦)");
@@ -173,10 +173,13 @@ const tier = (rank, extra) => ({ rank, labelJa: { S: "確信", A: "有力", B: "
     // 自信の数字が tier に無い旧い形は、カードの自信で代える
     assert.strictEqual(api.predRankConfPct({ ...P_BASE, tier: { rank: "A", labelJa: "有力" } }), 63);
   });
-  await t("見送り: 「見送り」「自信が低い試合」と自信の数字を出す", () => {
+  await t("自信なし(v104.4 で「見送り」から改めた): 「自信なし」「自信が低い試合」と自信の数字を出す", () => {
     const s = api.predRankBandHtml({ ...P_BASE, tier: tier("skip") });
     assert.ok(/class="rank-band rank-skip"/.test(s));
-    assert.strictEqual(strip(s), "🏅 自信ランク見送り自信が低い試合自信 44%");
+    assert.strictEqual(strip(s), "🏅 自信ランク自信なし自信が低い試合自信 44%");
+    // 旧い呼び名(見送り)で保存された応答が届いても、画面は新しい呼び名で出す
+    const old = api.predRankBandHtml({ ...P_BASE, tier: { ...tier("skip"), labelJa: "見送り" } });
+    assert.strictEqual(strip(old), "🏅 自信ランク自信なし自信が低い試合自信 44%");
   });
   await t("ランクの無い予想: 同じ場所に「対象外」と、サーバーが返した理由を出す(理由を推測で書かない)", () => {
     const s = api.predRankBandHtml({ ...P_BASE, learnedCompetition: false, tier: { rank: null, stamped: false, reasonJa: "AIがまだ学習していない大会のため、ランクの対象外です。" } });
@@ -259,9 +262,10 @@ const tier = (rank, extra) => ({ rank, labelJa: { S: "確信", A: "有力", B: "
     assert.ok(idx.every((v, i) => v >= 0 && (i === 0 || v > idx[i - 1])), JSON.stringify(idx));
     assert.strictEqual(api.predictionSummaryBlockHtml(null), "");
   });
-  await t("一覧の行の小さな印は「ランク S」(文字1つだけにしない)。見送りはそのまま", () => {
+  await t("一覧の行の小さな印は「ランク S」(文字1つだけにしない)。自信なしはそのまま", () => {
     assert.strictEqual(strip(api.predTierChipHtml({ tier: tier("S") })), "ランク S");
-    assert.strictEqual(strip(api.predTierChipHtml({ tier: tier("skip") })), "見送り");
+    assert.strictEqual(strip(api.predTierChipHtml({ tier: tier("skip") })), "自信なし");
+    assert.strictEqual(strip(api.predTierChipHtml({ tier: { ...tier("skip"), labelJa: "見送り" } })), "自信なし", "旧い呼び名で届いても、新しい呼び名で出す");
     assert.strictEqual(api.predTierChipHtml({ tier: { rank: null } }), "");
   });
   await t("対決の盤面: 常に見せるのは戦績の1行。シェア・全国ランキング・OFF は「対決のメニュー」にたたむ(開閉は覚える)", () => {
@@ -360,7 +364,7 @@ const tier = (rank, extra) => ({ rank, labelJa: { S: "確信", A: "有力", B: "
     assert.ok(summary.startsWith("🎯 このAIの的中率(実測): 60.6%") && summary.endsWith("詳しく見る ▼"), summary);
     assert.ok(!/API-Football|50%|答え合わせ待ち|記録開始/.test(summary), "見出しに外部の予測の数字や運用の内訳が出ている: " + summary);
     const details = strip(dom.get("aiAccuracyDetails").innerHTML);
-    for (const part of ["🙈 このAI自身の採点記録(外れも含む全試合)を見る", "📎 比較用: 外部の予測(API-Football)の記録", "🤖 AI予測の正答率: 50%", "(1729/3460件的中)", "自社モデルの実力ではありません", "記録開始: 2026年7月31日", "答え合わせ待ち 18件", "🔎 理由の文", "✅ A vs B"]) assert.ok(details.includes(part), "詳しく見るの中に無い: " + part + " ← " + details.slice(0, 300));
+    for (const part of ["🙈 このAI自身の採点記録(外れも含む全試合)を見る", "📎 比較用: 外部の予測(API-Football)の記録", "🤖 外部の予測の正答率: 50%", "(1729/3460件的中)", "自社モデルの実力ではありません", "記録開始: 2026年7月31日", "答え合わせ待ち 18件", "🔎 理由の文", "✅ A vs B"]) assert.ok(details.includes(part), "詳しく見るの中に無い: " + part + " ← " + details.slice(0, 300));
     // 後から反省の数字が届いても見出しが書き換わる
     a.setRefl({ hitRatePct: 61.1, hits: 118, n: 193, scope: "learned" }, "ok");
     dom.get("aiAccuracyHeadline").innerHTML = ""; a.applyReflHeadlineToAccuracyCard();

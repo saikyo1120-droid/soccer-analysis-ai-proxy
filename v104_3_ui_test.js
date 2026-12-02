@@ -462,10 +462,14 @@ function tokens(blockStart) {
     assert.ok(html.includes('var liftEl = document.querySelector(".vz-lift");') && html.includes("afterEl.parentNode.insertBefore(d, afterEl.nextSibling);"));
     assert.ok(/<div class="vz-lift">\s*<div class="card vz-lifted" id="myClubCard">/.test(html));
   });
-  await t("sw.js の版を進めた(古い画面が端末に残らないように)。言語パックの版(?v=98)は変えていない(パックの中身を変えていないため)", () => {
+  await t("sw.js の版を進めた(古い画面が端末に残らないように)。言語パックの版は、パックの中身を変えた版(v104.4 = ?v=1044)に合わせてある", () => {
     const sw = fs.readFileSync(path.join(SERVER_DIR, "sw.js"), "utf8");
-    assert.ok(/CACHE_NAME = "soccer-ai-shell-v1043"/.test(sw), sw.slice(0, 600));
-    assert.ok(html.includes('fetch("/i18n." + appLang + ".json?v=98"'));
+    // v104.3 では v1043・?v=98(パックの中身を変えていなかった)。v104.4 で言語パックに訳を足したので、両方の版を進めた(1043 以上・98 より新しい)
+    const ver = Number((sw.match(/CACHE_NAME = "soccer-ai-shell-v(\d+)"/) || [])[1]);
+    assert.ok(ver >= 1043, sw.slice(0, 600));
+    const pv = Number((html.match(/\.json\?v=(\d+)/) || [])[1]);
+    assert.ok(pv === 98 || pv >= 1044, "言語パックの版: " + pv);
+    assert.ok(ver < 1044 ? pv === 98 : pv >= 1044, "sw.js の版と言語パックの版が食い違っている: " + ver + " / " + pv);
   });
 
   console.log("■ 9. 使いやすさ: 開いたもの・頼んだ比較が画面に出る/候補の一覧があとから開いたまま残らない(以前の版からあった不具合を、この版で直した)");
@@ -934,7 +938,7 @@ function tokens(blockStart) {
   console.log("■ 11. 仕上げの見直しで足した確認(前の版との数字の突き合わせ/修正を1つずつ外して検査が気づくかの確認、で見つけたもの)");
   await t("AIの反省「連続的中の最長」には、ホームの帯と同じ断り書き「保存範囲内」を添える(全期間の記録のように読ませない)。3言語にも訳せる", () => {
     assert.ok(html.includes('kp.push({ label: "連続的中の最長", value: stBest, unit: "連続", sub: "(保存範囲内)" });'), "添え書きが無い");
-    assert.ok(html.includes("const stBest = d.streak && d.streak.official && Number.isFinite(Number(d.streak.official.best)) ? Number(d.streak.official.best) : null;"), "サーバーの値(streak.official.best)をそのまま使う");
+    assert.ok(html.includes('const stBest = d.streak && d.streak.official && (d.streak.official.best != null && d.streak.official.best !== "" && Number.isFinite(Number(d.streak.official.best))) ? Number(d.streak.official.best) : null;'), "サーバーの値(streak.official.best)をそのまま使う"); // v104.4: 値が無い(null)を 0 と取り違えない書き方にそろえた
     assert.strictEqual(count(html, /\(保存範囲内の最長: \$\{Number\(st\.best\)\}連続/g), 3, "ホームの帯の言葉(保存範囲内の最長)は変えていない");
     // 大きな数字の部品は、添え書き(sub)を数字の下に出す
     const k = VZ.kpi([{ label: "連続的中の最長", value: 3, unit: "連続", sub: "(保存範囲内)" }], "vz-sm");

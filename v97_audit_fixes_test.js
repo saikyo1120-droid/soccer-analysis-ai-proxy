@@ -497,7 +497,8 @@ function mockStore(opts) {
   });
   await t("E2 sw.js: トップページはパス名「/」で保存(?from= つきURLでもオフライン代替に一致)・版は v97 以上", () => {
     const sw = fs.readFileSync(SW_JS, "utf8");
-    assert.ok(sw.includes('const putKey = url.pathname === "/" ? new Request("/") : req;'));
+    // v104.4: 言語パックも同じ決まり(パス名で保存)にした。トップページ「/」の保存の仕方は同じ
+    assert.ok(sw.includes('const putKey = url.pathname === "/" ? new Request("/") : req;') || sw.includes('const putKey = (url.pathname === "/" || isPack) ? new Request(url.pathname) : req;'));
     const ver = Number((sw.match(/CACHE_NAME = "soccer-ai-shell-v(\d+)"/) || [])[1]);
     assert.ok(ver >= 97, "sw.js の版: v" + ver);
   });
