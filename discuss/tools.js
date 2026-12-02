@@ -45,7 +45,7 @@ function compactPredictionEntry(p, opts) {
     probsPct: p.probs || null,
     confidencePct: c && Number.isFinite(c.displayPct) ? c.displayPct : null,
     confidenceNoteJa: c ? (c.calibrated ? (c.method === "temperature" ? "実測で学習した較正(温度)を適用済み" : "実測の較正マップで補正済み") : "較正なし(モデル生値)") : null,
-    // v104.1 K: 自信ランク(S/A/B/見送り)と、そのランクの実績(実測)。対象外の試合は rank:null と理由
+    // v104.1 K: 自信ランク(S/A/B/自信なし)と、そのランクの実績(実測)。対象外の試合は rank:null と理由
     rank: p.tier ? (p.tier.rank || null) : null,
     rankLabelJa: p.tier && p.tier.rank ? (p.tier.labelJa || null) : null,
     rankRecordJa: (p.tier && p.tier.rank && p.tier.record && Number.isFinite(p.tier.record.hitPct))
@@ -183,7 +183,7 @@ function toolDefinitions(deps) {
   const defs = [];
   if (d.getTodayPredictions) defs.push({
     name: "get_today_predictions",
-    description: "今日(日本時間)の試合に対するこのサイトのAI予想一覧(保存済みのもの)。勝敗ピック・確率・確信度・自信ランク(S=確信/A=有力/B=やや優勢/skip=見送り)とそのランクの実績・引き分け注意・試合内容の見立て(合計得点・両チーム得点・スコア上位)。今日の対象試合が無い日はAIが予想している「次の試合」を返す。team を渡すとそのクラブの試合だけに絞る。rank を渡すとそのランクの試合だけに絞る(「自信のある試合は?」「おすすめは?」には rank:\"S\" を使い、無ければ \"A\")。結果は自信の高い順。",
+    description: "今日(日本時間)の試合に対するこのサイトのAI予想一覧(保存済みのもの)。勝敗ピック・確率・確信度・自信ランク(S=確信/A=有力/B=やや優勢/skip=自信なし)とそのランクの実績・引き分け注意・試合内容の見立て(合計得点・両チーム得点・スコア上位)。今日の対象試合が無い日はAIが予想している「次の試合」を返す。team を渡すとそのクラブの試合だけに絞る。rank を渡すとそのランクの試合だけに絞る(「自信のある試合は?」「おすすめは?」には rank:\"S\" を使い、無ければ \"A\")。結果は自信の高い順。",
     input_schema: { type: "object", properties: { team: { type: "string", description: "クラブ名(日本語・英語どちらでも)。省略で全件" }, rank: { type: "string", enum: ["S", "A", "B", "skip"], description: "自信ランクで絞る(任意)" }, limit: { type: "integer", description: "最大件数(既定8)" } }, required: [] },
   });
   if (d.getPredictionRecord) defs.push({
@@ -213,7 +213,7 @@ function toolDefinitions(deps) {
   });
   if (d.getAccuracySummary) defs.push({
     name: "get_accuracy_summary",
-    description: "AI予想の的中率・技能スコア(LogLoss)・較正(自信のズレ)の実測(直近7日/30日、公式戦、リーグ別、学習済み/未学習、オッズあり/なし、自信ランク別(S/A/B/見送り)の的中率、試合内容の予測の精度)。「どのくらい当たる?」「どのリーグが得意?」「Sランクはどれくらい当たる?」に使う。",
+    description: "AI予想の的中率・技能スコア(LogLoss)・較正(自信のズレ)の実測(直近7日/30日、公式戦、リーグ別、学習済み/未学習、オッズあり/なし、自信ランク別(S/A/B/自信なし)の的中率、試合内容の予測の精度)。「どのくらい当たる?」「どのリーグが得意?」「Sランクはどれくらい当たる?」に使う。",
     input_schema: { type: "object", properties: { league: { type: "string", description: "リーグ名で絞る(任意。部分一致)" } }, required: [] },
   });
   return defs;
@@ -289,7 +289,7 @@ async function runTool(name, inp, d) {
     let list = selected.slice(0, limit).map((p) => compactPredictionEntry(p, { list: true }));
     const t = body.tiers || null;
     const tiersBrief = t ? {
-      thresholdsJa: `S: 自信${t.thresholds.sPct}%以上 / A: ${t.thresholds.aPct}%以上 / B: ${t.thresholds.skipPct}%以上 / 見送り: ${t.thresholds.skipPct}%未満(公式戦かつ学習済みの大会だけが対象)`,
+      thresholdsJa: `S: 自信${t.thresholds.sPct}%以上 / A: ${t.thresholds.aPct}%以上 / B: ${t.thresholds.skipPct}%以上 / 自信なし: ${t.thresholds.skipPct}%未満(公式戦かつ学習済みの大会だけが対象)`,
       // 実績は、予想時のランクのまま数えたもの(forward)が各ランク20件以上あればそれを、無ければ今の境を過去に当てはめた実測(backtest)
       recordJa: (() => {
         const rowsOf = (g) => (g && (g.last30 && g.totalLast30 >= 80 ? g.last30 : g.all)) || null;
@@ -297,7 +297,7 @@ async function runTool(name, inp, d) {
         const useFw = fw && fw.every((r) => r.n >= (t.minForDisplay || 20));
         const rows = useFw ? fw : bt;
         if (!rows || !rows.some((r) => r.n > 0)) return "ランク別の実績はまだ集計されていません";
-        return `${useFw ? "予想時のランクのまま数えた実績" : "今の境を答え合わせ済みの過去の予想に当てはめた実測"}: ` + rows.filter((r) => r.n > 0).map((r) => `${r.rank === "skip" ? "見送り" : r.rank} ${Number.isFinite(r.hits) ? `${r.n}件中${r.hits}件的中(${r.hitPct}%)` : `${r.hitPct}%(${r.n}件)`}`).join(" / ");
+        return `${useFw ? "予想時のランクのまま数えた実績" : "今の境を答え合わせ済みの過去の予想に当てはめた実測"}: ` + rows.filter((r) => r.n > 0).map((r) => `${r.rank === "skip" ? "自信なし" : r.rank} ${Number.isFinite(r.hits) ? `${r.n}件中${r.hits}件的中(${r.hitPct}%)` : `${r.hitPct}%(${r.n}件)`}`).join(" / ");
       })(),
     } : null;
     // 要約(件数・ランク別の件数・ランクの実績)を先に置き、一覧は上限に収まる件数だけ載せる(載せなかった件数は必ず書く)
@@ -312,12 +312,12 @@ async function runTool(name, inp, d) {
         ...head, count: list.length,
         noteJa: list.length
           ? (notShown > 0 ? `該当${matched}件のうち、自信の高い順に${list.length}件を載せています(残り${notShown}件は、クラブ名(team)やランク(rank)で絞ると見られます)` : null)
-          : (rankQ && beforeRank > 0 ? `ランク${rankQ === "skip" ? "「見送り」" : rankQ}の予想は${kind === "upcoming" ? "「次の試合」" : "今日の分"}にありません(ランク別の件数は rankCounts を参照)`
+          : (rankQ && beforeRank > 0 ? `ランク${rankQ === "skip" ? "「自信なし」" : rankQ}の予想は${kind === "upcoming" ? "「次の試合」" : "今日の分"}にありません(ランク別の件数は rankCounts を参照)`
             : (teamQ ? `${teamQ.labelJa || teamQ.labelEn || inp.team}の試合に対するAI予想は、今日の分にも「次の試合」にもありません` : body.noteJa || null)),
         predictions: list,
       },
       sourceJa,
-      summaryJa: `今日のAI予想: ${list.length}件${rankQ ? `(ランク${rankQ === "skip" ? "見送り" : rankQ})` : ""}${kind === "upcoming" ? "(次の試合)" : ""}`,
+      summaryJa: `今日のAI予想: ${list.length}件${rankQ ? `(ランク${rankQ === "skip" ? "自信なし" : rankQ})` : ""}${kind === "upcoming" ? "(次の試合)" : ""}`,
       summary: { kind: "today_predictions", count: list.length, rank: rankQ, upcoming: kind === "upcoming" },
     };
   }
