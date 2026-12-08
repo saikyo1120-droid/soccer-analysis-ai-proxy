@@ -661,10 +661,101 @@ function computeFactorImportance(features, weights) {
     .sort((a, b) => b.contribution - a.contribution);
 }
 
+/* ============================================================================
+ * v103 ★5「引き分けの扱い」: リーグ群別の ρ のずれ・引き分け帯を、重みから引く
+ * ----------------------------------------------------------------------------
+ *   重みに drawByLeague(表)が入っているときだけ働く。入っていなければ、ここを通っても
+ *   値は今までと1ビットも変わらない(rho・drawBand をそのまま返す)。
+ *     drawByLeague = { v:1, groups: { "<大会の番号>": 0|1|2 }, rhoOffset: [群0, 群1, 群2], band: [群0, 群1, 群2] | null, fittedAt }
+ *     群 0 = 引き分けが予想より少ない大会 / 1 = ふつう / 2 = 引き分けが予想より多い大会
+ *   効かせる値: ρ = 全体の ρ + その群のずれ、引き分け帯 = その群の帯(帯の表が無ければ全体の帯)。
+ *   表は learning/drawLeague.js が過去試合の前向き交差検証で作り、関門を通ったときだけ重みに入る。
+ *   表に無い大会(学習していない大会・番号の無い記録)は、全体の値のまま。
+ * ========================================================================== */
+const DRAW_RHO_OFFSET_MAX = 0.2;  // 群ごとの ρ のずれの上限(これを超える表は壊れているとみなす)
+const DRAW_BAND_MIN = 0.02, DRAW_BAND_MAX = 0.4;
+const DRAW_TABLE_MAX_LEAGUES = 400;
+function isValidDrawTable(t) {
+  if (!t || typeof t !== "object" || Array.isArray(t)) return false;
+  if (!t.groups || typeof t.groups !== "object" || Array.isArray(t.groups)) return false;
+  const ro = t.rhoOffset;
+  if (!Array.isArray(ro) || ro.length !== 3 || !ro.every((x) => Number.isFinite(x) && Math.abs(x) <= DRAW_RHO_OFFSET_MAX)) return false;
+  if (t.band !== null && t.band !== undefined) {
+    if (!Array.isArray(t.band) || t.band.length !== 3 || !t.band.every((x) => Number.isFinite(x) && x >= DRAW_BAND_MIN && x <= DRAW_BAND_MAX)) return false;
+  }
+  const ids = Object.keys(t.groups);
+  if (ids.length > DRAW_TABLE_MAX_LEAGUES) return false;
+  for (const k of ids) {
+    if (!/^\d{1,7}$/.test(k)) return false;
+    const g = t.groups[k];
+    if (g !== 0 && g !== 1 && g !== 2) return false;
+  }
+  return true;
+}
+const drawTableChecked = new WeakMap(); // 表(オブジェクト)→ 検査の結果。損失の計算は何万回も引くので、検査は表ごとに1回
+function drawTableOf(w) {
+  const t = w && w.drawByLeague;
+  if (!t || typeof t !== "object") return null;
+  let ok = drawTableChecked.get(t);
+  if (ok === undefined) { ok = isValidDrawTable(t); drawTableChecked.set(t, ok); }
+  return ok ? t : null;
+}
+/** その大会の群(0/1/2)。表が無い・表に無い大会は null */
+function drawGroupOf(w, leagueId) {
+  const t = drawTableOf(w);
+  if (!t || leagueId === null || leagueId === undefined || leagueId === "") return null;
+  const g = t.groups[String(leagueId)];
+  return (g === 0 || g === 1 || g === 2) ? g : null;
+}
+/** その大会で使う ρ(表が無ければ全体の ρ) */
+function rhoFor(w, leagueId) {
+  const base = w && Number.isFinite(w.rho) ? w.rho : 0;
+  const g = drawGroupOf(w, leagueId);
+  return g === null ? base : base + w.drawByLeague.rhoOffset[g];
+}
+/** その大会で使う引き分け帯(表が無ければ全体の帯。未指定は従来どおり 0.15) */
+function drawBandFor(w, leagueId) {
+  const base = w && Number.isFinite(w.drawBand) ? w.drawBand : 0.15;
+  const g = drawGroupOf(w, leagueId);
+  if (g === null) return base;
+  const band = w.drawByLeague.band;
+  return Array.isArray(band) ? band[g] : base;
+}
+const effectiveWeightsCache = new WeakMap(); // 重み(オブジェクト)→ Map(群 → 効かせた重み)
+/**
+ * その大会で実際に使う重み。調整が無い大会では、渡された重みそのもの(同じオブジェクト)を返す。
+ * 調整がある大会では、rho・drawBand を効かせた値に置き換えた写しを返す(表は外す=二重に効かせない。drawGroup に群を残す)。
+ */
+function effectiveWeightsFor(w, leagueId) {
+  const g = drawGroupOf(w, leagueId);
+  if (g === null) return w;
+  let byGroup = effectiveWeightsCache.get(w);
+  if (!byGroup) { byGroup = new Map(); effectiveWeightsCache.set(w, byGroup); }
+  let eff = byGroup.get(g);
+  if (!eff) {
+    const t = w.drawByLeague;
+    eff = { ...w, rho: (Number.isFinite(w.rho) ? w.rho : 0) + t.rhoOffset[g], drawGroup: g };
+    if (Array.isArray(t.band)) eff.drawBand = t.band[g];
+    delete eff.drawByLeague;
+    byGroup.set(g, eff);
+  }
+  return eff;
+}
+/** 記録に残す・王者へ写すときに外すもの(引き分けの表・挑戦者の管理用の欄)。どちらも無ければ同じオブジェクトを返す */
+function stripWeightsExtras(w) {
+  if (!w || typeof w !== "object") return w;
+  if (w.drawByLeague === undefined && w.challenger === undefined) return w;
+  const c = { ...w };
+  delete c.drawByLeague;
+  delete c.challenger;
+  return c;
+}
+
 function backtestAccuracyV2(records, weights) {
   const usable = (records || []).filter((r) => r && r.actualWinner && r.features && typeof r.features === "object");
   if (!usable.length) return null;
-  const correct = usable.filter((r) => predictOutcomeV2(r.features, weights).predictedWinner === r.actualWinner).length;
+  // v103 ★5: 引き分け帯は、その記録の大会の群の値で判定する(表が無ければ従来と同じ重みがそのまま渡る)
+  const correct = usable.filter((r) => predictOutcomeV2(r.features, effectiveWeightsFor(weights, r.leagueId)).predictedWinner === r.actualWinner).length;
   return { accuracy: Math.round((correct / usable.length) * 1000) / 10, sampleSize: usable.length };
 }
 
@@ -680,6 +771,7 @@ function computeNegativeLogLikelihood(records, weights, opts) {
   const usable = (records || []).filter((r) => r && r.actualWinner && r.features);
   if (!usable.length) return null;
   const weightOf = opts && typeof opts.sampleWeightOf === "function" ? opts.sampleWeightOf : null;
+  const drawTable = drawTableOf(weights); // v103 ★5: 表があるときだけ、記録の大会で ρ を引く
   let total = 0;
   let totalWeight = 0;
   for (const r of usable) {
@@ -695,7 +787,7 @@ function computeNegativeLogLikelihood(records, weights, opts) {
     //   ρ は 0-0/1-0/0-1/1-1 の確率を動かし、引き分け確率に直接効くので、
     //   尤度に反映されないのは明確な誤りだった。
     const rho = weights && Number.isFinite(weights.rho) ? weights.rho : 0;
-    const probs = computeMatchProbabilitiesRaw(homeLambda, awayLambda, undefined, rho);
+    const probs = computeMatchProbabilitiesRaw(homeLambda, awayLambda, undefined, drawTable ? rhoFor(weights, r.leagueId) : rho);
     const pFrac = r.actualWinner === "home" ? probs.homeWin : r.actualWinner === "away" ? probs.awayWin : probs.draw;
     const pClamped = Math.max(0.005, pFrac); // log(0)回避のための下限クランプ
     const sw = weightOf ? weightOf(r) : 1;
@@ -854,6 +946,16 @@ function fitWeightsGradientDescent(records, initialWeights, opts) {
   // 2026年8月・ご指示⑤: 信頼度の高いデータで行った予測ほど強く学習する
   // (opts.sampleWeightOf経由。渡さなければ従来どおり全件同じ重み)。
   const nllOpts = opts && opts.sampleWeightOf ? { sampleWeightOf: opts.sampleWeightOf } : undefined;
+  // v103 D: アンカーへ軽く引く学習(挑戦者モデルの「軽い正則化」)。opts.pull = { strength, anchorOf(キー) → 数 }。
+  //   損失に strength×Σ(重み − アンカー)² を足したときと同じ場所へ向かうが、引く力は「陰的」に掛ける:
+  //     u = 勾配で動かした値 → u + s×(アンカー − u)、 s = c/(1+c)、 c = 2×学習率×strength
+  //   こうする理由は2つ。(a) strength をどれだけ大きくしても振動も発散もしない(罰則を損失に足して同じ学習率で
+  //   下ると、c が 2 を超えたところで値が可動範囲の端まで飛ぶ)。(b) 記録に材料の無い重み(勾配が厳密に 0)は、
+  //   アンカーの上にあるなら1ビットも動かない(罰則を数値微分に混ぜると、前進差分の癖で毎回 ε/2 のほうへ流れる)。
+  //   渡さなければ下の更新は従来の式そのもの = 従来と1ビットも変わらない。
+  const pull = (opts && opts.pull && typeof opts.pull.anchorOf === "function"
+    && Number.isFinite(opts.pull.strength) && opts.pull.strength > 0) ? opts.pull : null;
+  const pullS = pull ? (2 * lr * pull.strength) / (1 + 2 * lr * pull.strength) : 0;
 
   for (let iter = 0; iter < iterations; iter++) {
     const baseLoss = computeNegativeLogLikelihood(usable, weights, nllOpts);
@@ -866,7 +968,11 @@ function fitWeightsGradientDescent(records, initialWeights, opts) {
     }
     const next = { ...weights };
     for (const k of keys) {
-      const updated = weights[k] - lr * grad[k];
+      let updated = weights[k] - lr * grad[k];
+      if (pull) {
+        const anchor = pull.anchorOf(k);
+        if (Number.isFinite(anchor) && Number.isFinite(updated)) updated = updated + pullS * (anchor - updated);
+      }
       // 2026年8月・第5次監査で発見した「NaN汚染」の修正。
       // Math.max(-1, Math.min(1, NaN)) は NaN をそのまま通してしまう。
       // 保存された1件の記録に数値でない特徴量が混ざっているだけで、損失が
@@ -913,6 +1019,9 @@ function isSaneWeights(w) {
   if (w.apifbBlend !== undefined && !(Number.isFinite(w.apifbBlend) && w.apifbBlend >= 0 && w.apifbBlend <= 0.95)) return false;
   // v66: モデルの形は "add" / "mult" / 未指定 の3通りだけ(壊れた値を保存しない)
   if (w.modelForm !== undefined && w.modelForm !== "add" && w.modelForm !== "mult") return false;
+  // v103 ★5: 引き分けの表(drawByLeague)は、ここでは検査しない。形の崩れた表が保存されていても、読む側(drawTableOf)が
+  //   「表なし」として扱うので予想は壊れない。ここで弾くと、その表を抱えた重みは以後どの学習も保存できなくなる(学習が止まる)。
+  //   表を書く側(learning/drawLeague.js・challenger.js)が、書く前に isValidDrawTable で確かめる。
   return true;
 }
 
@@ -977,6 +1086,8 @@ function describeWeightsHistoryEntry(entry) {
     : methodName === "grid_search" ? "過去試合のグリッド探索"
     // v102: これまで下の「基本モデル」の名前で出ていた2つに、実態に合う名前を付けた
     : methodName === "apifb_blend" ? "2つ目の意見のブレンド(API-Football予想の配合)"
+    : methodName === "challenger_promoted" ? "挑戦者モデルとの交代" // v103 D
+    : methodName === "draw_by_league" ? "引き分けの調整(リーグ群別)" // v103 ★5
     : methodName.indexOf("ablation_") === 0 ? "有害と出た特徴量の見直し"
     : "基本モデル(v1・フォーム差のみ)";
   if (!entry.adopted) {
@@ -1008,13 +1119,16 @@ function describeWeightsHistoryEntry(entry) {
   const llOk = typeof entry.oldLogLoss === "number" && typeof entry.newLogLoss === "number";
   const accNoteJa = accUp ? `的中率は${entry.oldAccuracy}%→${entry.newAccuracy}%でした。` : "";
   let reason;
-  if (entry.gate === "cv" && llOk) {
+  if (entry.gate === "cv" && llOk && methodName !== "challenger_promoted" && methodName !== "draw_by_league") {
     reason = `検証${entry.sampleSize ?? "?"}件の交差検証で、確率の質を表す LogLoss(小さいほど良い)が${entry.oldLogLoss}→${entry.newLogLoss}に改善したため(${methodLabelJa})。${accNoteJa}`;
   } else if (entry.gate === "logloss" && llOk) {
     reason = `検証${entry.sampleSize ?? "?"}件で、確率の質を表す LogLoss(小さいほど良い)が${entry.oldLogLoss}→${entry.newLogLoss}に改善したため(${methodLabelJa})。${accNoteJa}`;
   } else if (methodName === "market_blend" || methodName === "apifb_blend") {
     // ブレンドの比率の変更は、的中率ではなく検証の NLL で決めている。記録にある理由(note)をそのまま出す
     reason = entry.note || `検証の結果、こちらの比率の方が確率の質が良かったため(${methodLabelJa})。`;
+  } else if (methodName === "challenger_promoted" || methodName === "draw_by_league") {
+    // v103: 交代・引き分けの調整は、実測の比較で決めている。記録にある理由(note)をそのまま出す
+    reason = entry.note || `実測の比較で、こちらの方が確率の質が良かったため。`;
   } else {
     reason = accUp
       ? `直近${entry.sampleSize ?? "?"}試合の検証結果で、的中率が${entry.oldAccuracy}%→${entry.newAccuracy}%に上がったため(${methodLabelJa})。`
@@ -1022,7 +1136,9 @@ function describeWeightsHistoryEntry(entry) {
   }
   return {
     date: entry.date, method: entry.method, methodLabelJa, adopted: true,
-    bullets: bullets.length ? bullets : ["✓ 重みの数値を微調整しました(表示閾値未満の小さな変化)"],
+    bullets: bullets.length ? bullets
+      : methodName === "draw_by_league" ? ["✓ リーグ群別の引き分けの調整を更新しました"]
+      : ["✓ 重みの数値を微調整しました(表示閾値未満の小さな変化)"],
     reason,
     sampleSize: entry.sampleSize ?? null,
     oldAccuracy: entry.oldAccuracy ?? null, newAccuracy: entry.newAccuracy ?? null,
@@ -1762,6 +1878,10 @@ function applyMarketBlend(homeLambda, awayLambda, rho, marketImplied, w) {
 module.exports = {
   missingFeaturesOf, // v98
   decideWeightGate, // v100: 重み採否の関門(純関数)
+  // v103 ★5: リーグ群別の引き分けの調整を引く / 記録・交代のときに外す
+  isValidDrawTable, drawTableOf, drawGroupOf, rhoFor, drawBandFor, effectiveWeightsFor, stripWeightsExtras,
+  DRAW_RHO_OFFSET_MAX, DRAW_BAND_MIN, DRAW_BAND_MAX,
+  lambdaPairFast,
   EXTENDED_DEFAULT_WEIGHTS,
   FEATURE_WEIGHT_MAP,
   FEATURE_SUM_WEIGHT_MAP,

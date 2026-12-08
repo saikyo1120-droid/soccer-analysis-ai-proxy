@@ -52,7 +52,8 @@ function round3(v) { return Math.round(v * 1000) / 1000; }
 
 /** 記録の状況(レジーム): 市場オッズが使えた予想か */
 function regimeOf(record) {
-  const m = record && record.marketImplied;
+  // v103 ★6: 公式の予想を直前版に差し替えた記録は、直前の市場オッズで作った確率(朝はオッズが無かった試合でも「オッズあり」)
+  const m = (record && record.promoted && record.preKick && record.preKick.marketImplied) || (record && record.marketImplied);
   return (m && Number.isFinite(m.homePct) && Number.isFinite(m.awayPct)) ? "odds" : "noOdds";
 }
 

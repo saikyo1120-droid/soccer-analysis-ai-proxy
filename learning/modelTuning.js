@@ -40,7 +40,10 @@ const {
   computeMatchFeatures, fitWeightsGradientDescent,
   FEATURE_WEIGHT_MAP, FEATURE_SUM_WEIGHT_MAP, LEARNABLE_KEYS,
   predictOutcomeV2, computeMatchProbabilitiesRaw, isSaneWeights, // v102(B): 交差検証の関門で1件ごとの損失を測る
+  effectiveWeightsFor, // v103 ★5: 損失は、その試合の大会の群の ρ・引き分け帯で測る(表が無ければ従来と同じ)
 } = require("./predictionModel");
+const drawLeague = require("./drawLeague"); // v103 ★5: リーグ群別の引き分けの調整
+const { computePipeline } = require("./challenger"); // v103: 公開している予想(市場と合成したあとの勝敗)を、本番と同じ手順で出す
 const { timeBlocks, crossValidate, decideCvGate, summarizeCv, pairedStats } = require("./cvGate"); // v102(B)
 // v50「チームの地力レーティング」: 過去試合からチーム別の攻撃力・守備力を学習し、
 // 期待得点(λ̂)を特徴量として既存モデルへ渡す(重みは実測で学習・初期0)。
@@ -337,8 +340,9 @@ function corpusGateOptions(opts) {
 }
 /** 1件の損失(学習の損失と同じ下限 0.005)と的中(本番と同じ「引き分け帯」の判定) */
 function recordLoss(rec, w) {
-  const po = predictOutcomeV2(rec.features, w);
-  const rho = w && Number.isFinite(w.rho) ? w.rho : 0;
+  const we = effectiveWeightsFor(w, rec.leagueId); // v103 ★5(表が無ければ w そのもの)
+  const po = predictOutcomeV2(rec.features, we);
+  const rho = we && Number.isFinite(we.rho) ? we.rho : 0;
   const pr = computeMatchProbabilitiesRaw(po.homeLambda, po.awayLambda, undefined, rho);
   const pFrac = rec.actualWinner === "home" ? pr.homeWin : rec.actualWinner === "away" ? pr.awayWin : pr.draw;
   return { nll: -Math.log(Math.max(0.005, pFrac)), hit: po.predictedWinner === rec.actualWinner ? 1 : 0 };
@@ -463,28 +467,46 @@ function composeCorpusCvReasonJa({ rows, folds, decision, hasFinalWeights, guard
   return guard && guard.ok ? `${introJa}${d}${g}全件で学習し直した重みを採用します。` : `${introJa}${d}${g}そのため採用しません。`;
 }
 
-/** 自社予想の記録(本番と同じ特徴量)で、候補の重みが現行より悪くなっていないか */
+/**
+ * 自社予想の記録(本番と同じ特徴量)で、候補の重みが現行より悪くなっていないか。
+ * ---- v103(本番実測 12/2〜12/6 を受けた直し): 的中率は「公開している予想」で測る ----
+ *   これまでの的中率は「自前モデル単独の勝敗」(期待得点の差と引き分け帯)で数えていた。ところが公開している予想の
+ *   85%は、市場オッズと合成したあとの最大確率で勝敗を決めている(合成の比率は実測で学習。いまは市場8割)。
+ *   利用者に見えていない数字で採否を決めていたため、前向きの交差検証を z≒9 で通り、この記録の LogLoss も改善している重みが、
+ *   「自前モデル単独の的中率 −0.7〜−0.9pt」で5日続けて見送られた(12/7 に −0.5pt になって採用)。
+ *   的中率の確認は、本番と同じ手順(期待得点 → ρ → 市場ブレンド → 2つ目の意見)で出した勝敗で数える。
+ *   オッズの無い記録は、本番と同じく自前モデル単独の勝敗になる(その分は、これまでと同じ数え方)。
+ *   LogLoss の確認(自前モデルの確率の質)と許容幅(LogLoss +0.002・的中率 −0.5pt)は変えていない。
+ *   自前モデル単独の的中率の変化も、参考として結果に残す(modelOnlyAccDeltaPt)。
+ */
 function ownRecordsGuard(records, base, cand, gate) {
   const usable = (records || []).filter((r) => r && r.actualWinner && r.features && typeof r.features === "object");
   if (usable.length < gate.guardMinRecords) {
     return { checked: false, ok: true, n: usable.length, reasonJa: `自社予想の記録が${usable.length}件で、確認に必要な${gate.guardMinRecords}件に達していないため、この確認は行っていません。` };
   }
-  const diffs = []; let bHit = 0, cHit = 0, bSum = 0, cSum = 0;
+  const diffs = []; let bHit = 0, cHit = 0, bSum = 0, cSum = 0, bPub = 0, cPub = 0;
   for (const r of usable) {
     const b = recordLoss(r, base), c = recordLoss(r, cand);
     diffs.push(b.nll - c.nll); bHit += b.hit; cHit += c.hit; bSum += b.nll; cSum += c.nll;
+    const ctx = { marketImplied: r.marketImplied || null, apifbImplied: r.apifbImplied || null, leagueId: r.leagueId };
+    if (computePipeline(r.features, base, ctx).predictedWinner === r.actualWinner) bPub++;
+    if (computePipeline(r.features, cand, ctx).predictedWinner === r.actualWinner) cPub++;
   }
   const st = pairedStats(diffs);
   const n = usable.length;
-  const accDeltaPt = Math.round(((cHit - bHit) / n) * 1000) / 10;
+  const modelOnlyAccDeltaPt = Math.round(((cHit - bHit) / n) * 1000) / 10;
+  const accDeltaPt = Math.round(((cPub - bPub) / n) * 1000) / 10;
   const r4 = (x) => (Number.isFinite(x) ? Math.round(x * 10000) / 10000 : null);
+  const sg = (v) => `${v >= 0 ? "+" : ""}${v}`;
   const ok = st.gain !== null && st.gain >= -gate.guardMaxLoss && accDeltaPt >= -gate.accTolPt;
   return {
     checked: true, ok, n, gain: r4(st.gain), z: Number.isFinite(st.z) ? Math.round(st.z * 100) / 100 : null,
-    baseLogLoss: r4(bSum / n), candLogLoss: r4(cSum / n), accDeltaPt,
+    baseLogLoss: r4(bSum / n), candLogLoss: r4(cSum / n),
+    accDeltaPt, accuracyBasis: "published", modelOnlyAccDeltaPt,
+    publishedAccBasePct: Math.round((bPub / n) * 1000) / 10, publishedAccCandPct: Math.round((cPub / n) * 1000) / 10,
     reasonJa: ok
-      ? `自社予想の記録${n}件でも悪化していません(LogLoss ${r4(bSum / n)}→${r4(cSum / n)}・的中率の変化 ${accDeltaPt >= 0 ? "+" : ""}${accDeltaPt}pt)。`
-      : `自社予想の記録${n}件では悪化しました(LogLoss ${r4(bSum / n)}→${r4(cSum / n)}・的中率の変化 ${accDeltaPt >= 0 ? "+" : ""}${accDeltaPt}pt/許容は LogLoss +${gate.guardMaxLoss} まで・的中率 −${gate.accTolPt}pt まで)。`,
+      ? `自社予想の記録${n}件でも悪化していません(LogLoss ${r4(bSum / n)}→${r4(cSum / n)}・公開している予想の的中率の変化 ${sg(accDeltaPt)}pt・自前モデル単独では ${sg(modelOnlyAccDeltaPt)}pt)。`
+      : `自社予想の記録${n}件では悪化しました(LogLoss ${r4(bSum / n)}→${r4(cSum / n)}・公開している予想の的中率の変化 ${sg(accDeltaPt)}pt・自前モデル単独では ${sg(modelOnlyAccDeltaPt)}pt/許容は LogLoss +${gate.guardMaxLoss} まで・公開している予想の的中率 −${gate.accTolPt}pt まで)。`,
   };
 }
 
@@ -541,6 +563,31 @@ function corpusCvGateStep(a) {
     drawBandDetail = { chosen: baseBand, default: drawBandDefault, reasonJa: "重みを採用しなかったため、引き分け帯は変更していません。" };
   }
   const candidateWeights = adoptW ? { ...adoptW, drawBand: drawBandChosen } : { ...base };
+  // ---- v103 ★5: リーグ群別の引き分けの調整(このあと使う重み=採用するなら候補・しないなら現行、で期待得点を出して学ぶ) ----
+  //   全試合ぶんの特徴量(res.prepared)から、1行あたり数個の数字だけを取り出して使う(この関数の中で作って、この関数の中で手放す)。
+  let drawStep = null;
+  try {
+    const wDraw = { ...candidateWeights };
+    delete wDraw.drawByLeague;
+    drawStep = drawLeague.fitDrawByLeague(drawLeague.compactRows(res.prepared, wDraw), {
+      baseRho: Number.isFinite(wDraw.rho) ? wDraw.rho : 0,
+      baseBand: Number.isFinite(wDraw.drawBand) ? wDraw.drawBand : drawBandDefault,
+      prevTable: drawLeague.drawTableOf(base), guardRecords, guardWeights: wDraw,
+      nowIso: runAt.toISOString(), opts: { folds: corpusGate.folds },
+    });
+  } catch (e) {
+    const prevT = drawLeague.drawTableOf(base);
+    drawStep = { ran: false, change: prevT ? "keep" : "none", table: prevT, error: String((e && e.message) || e).slice(0, 160),
+      reasonJa: "リーグ群別の引き分けの調整の学習でエラーが発生したため、いまの値は変えていません。" };
+  }
+  // ---- v103 D: 挑戦者モデルに渡す「関門・確認の結果に関わらない、過去試合で学んだ重み」 ----
+  //   検定を通った回は全件で学習し直した重み、通らなかった回は最後の時期の検証に使った重み(前の4つの時期で学習済み)。
+  //   どちらも、すでに計算してあるものを渡すだけ(追加の学習はしない)。学習したキーの値だけを小さく持たせる。
+  const ungatedW = res.finalWeights || res.foldWeights[res.blocks.length - 1] || null;
+  const ungated = (ungatedW && isSaneWeights(ungatedW)) ? {
+    source: res.finalWeights ? "full" : "last_fold", keys: res.keys.slice(),
+    weights: Object.fromEntries(res.keys.filter((k) => Number.isFinite(ungatedW[k])).map((k) => [k, ungatedW[k]])),
+  } : null;
   // 記録に残す成績は「束ねた検証」(後ろ4ブロック)での値。測っていない指標は null(compare が「測定できませんでした」と書く)
   const evalOf = (nll, accPct) => ({
     measurable: cv.n > 0, sampleSize: cv.n, accuracyPct: accPct, logLoss: r4(nll), brier: null,
@@ -549,6 +596,7 @@ function corpusCvGateStep(a) {
   });
   return {
     ownGuard, corpusCv, cvLeagueTableJa, drawBandChosen, drawBandDetail, candidateWeights,
+    drawStep, ungated, // v103
     oldEval: evalOf(cv.baseNll, cv.accBasePct),
     newEval: evalOf(cv.candNll, cv.accCandPct),
     decision: { adopt: !!adoptW, consistencyChecked: false, reasonJa, secondaryGains: null },
@@ -1147,6 +1195,8 @@ async function tuneModelOnHistoryInner(deps, currentWeights, runAt, opts) {
   let found, gradFit, gradWon, candidateWeights, candidateFormDetail, drawBandChosen, drawBandDetail;
   let oldEval, newEval, cmp, consistency, decision;
   let corpusCv = null;      // 交差検証の結果(記録用の要約)
+  let drawStep = null;      // v103 ★5: リーグ群別の引き分けの調整(交差検証をした回だけ学ぶ)
+  let ungated = null;       // v103 D: 挑戦者モデルに渡す、関門なしの重み(交差検証をした回だけ)
   let cvLeagueTableJa = null; // 交差検証のリーグ別の内訳(画面に出す表)
   let ownGuard = null;      // 自社予想の記録での確認
   let holdoutBaseEval = null; // 従来と同じ「新しい3割」で測った現行の重みの成績(推移を続けて見るため)
@@ -1170,6 +1220,7 @@ async function tuneModelOnHistoryInner(deps, currentWeights, runAt, opts) {
       : `${memoryCheck.reasonJa}モデルは変更しません。`;
     drawBandChosen = baseBand;
     drawBandDetail = { chosen: baseBand, default: DRAW_BAND_DEFAULT, reasonJa: `${whyJa}、引き分け帯は変更していません。` };
+    drawStep = { ran: false, change: drawLeague.drawTableOf(base) ? "keep" : "none", table: drawLeague.drawTableOf(base), reasonJa: `${whyJa}、リーグ群別の引き分けの調整の学習は行っていません(いまの値は変えていません)。` };
     candidateWeights = { ...base };
     oldEval = holdoutBaseEval; newEval = holdoutBaseEval;
     cmp = compare(oldEval, newEval);
@@ -1192,6 +1243,7 @@ async function tuneModelOnHistoryInner(deps, currentWeights, runAt, opts) {
     });
     if (typeof deps.heartbeat === "function") await deps.heartbeat("過去試合の交差検証のあと");
     ownGuard = step.ownGuard; corpusCv = step.corpusCv; cvLeagueTableJa = step.cvLeagueTableJa;
+    drawStep = step.drawStep; ungated = step.ungated; // v103
     drawBandChosen = step.drawBandChosen; drawBandDetail = step.drawBandDetail;
     candidateWeights = step.candidateWeights;
     oldEval = step.oldEval; newEval = step.newEval;
@@ -1327,6 +1379,8 @@ async function tuneModelOnHistoryInner(deps, currentWeights, runAt, opts) {
     memoryCheck, // 交差検証の前のメモリの余裕の確認(見送った回は ok:false と数字)
     memory: null, // 最後(レーティングと派生指標の保存のあと)に入れる
     ownRecordsGuard: ownGuard,
+    // v103 ★5: リーグ群別の引き分けの調整(群・ρ のずれ・帯・交差検証の結果・理由)。交差検証をしなかった回は ran:false
+    drawByLeague: drawLeague.summarize(drawStep),
     holdoutBaseEval: holdoutBaseEval && holdoutBaseEval.measurable ? { sampleSize: holdoutBaseEval.sampleSize, logLoss: holdoutBaseEval.logLoss, brier: holdoutBaseEval.brier, accuracyPct: holdoutBaseEval.accuracyPct } : null,
     leagueChecks: ds.leagueChecks || (ds.meta && ds.meta.leagueChecks) || null,
     leagueCheckErrors: ds.leagueCheckErrors || (ds.meta && ds.meta.leagueCheckErrors) || null,
@@ -1464,17 +1518,30 @@ async function tuneModelOnHistoryInner(deps, currentWeights, runAt, opts) {
   record.memory = mem.report();
 
   if (upstashEnabled) {
-    await upstashCmd(["LPUSH", TUNING_LOG_KEY, JSON.stringify(record)]).catch(() => {});
-    await upstashCmd(["LTRIM", TUNING_LOG_KEY, "0", String(TUNING_LOG_KEEP - 1)]).catch(() => {});
-    if (decision.adopt) {
+    // v103 ★5: 引き分けの表が変わる回(始める・値を更新する・やめる)は、重みの採否に関わらず保存する
+    const drawChange = !!(drawStep && drawStep.ran === true && (drawStep.change === "start" || drawStep.change === "update" || drawStep.change === "remove"));
+    if (decision.adopt || drawChange) {
       // v102(B): 交差検証で採用した日は、重みの最終更新日時も進める(「何日据え置きか」の表示が実態と合うように)
-      const merged = { ...base, ...record.newParams, version: (base.version || 0) + 1, ...(corpusGate.mode === "cv" ? { updatedAt: runAt.toISOString() } : {}) };
+      const merged = { ...base, ...(decision.adopt ? record.newParams : {}), version: (base.version || 0) + 1, ...(corpusGate.mode === "cv" ? { updatedAt: runAt.toISOString() } : {}) };
+      if (drawChange) {
+        if (drawStep.table) merged.drawByLeague = drawStep.table; else delete merged.drawByLeague;
+      }
       const ok = await upstashSetJSON("learn:weights", merged);
       if (ok === false) {
-        record.adopted = false;
-        record.reasonJa = "採用条件は満たしましたが、保存に失敗したためモデルは変更されていません。";
+        if (decision.adopt) {
+          record.adopted = false;
+          record.reasonJa = "採用条件は満たしましたが、保存に失敗したためモデルは変更されていません。";
+        }
+        if (drawChange) { drawStep.saved = false; if (record.drawByLeague) { record.drawByLeague.saved = false; record.drawByLeague.reasonJa = `${record.drawByLeague.reasonJa || ""}ただし、保存に失敗したため、引き分けの調整は変更されていません。`; } }
+      } else if (drawChange) {
+        drawStep.saved = true;
+        if (record.drawByLeague) record.drawByLeague.saved = true;
       }
     }
+    // 記録(調整の履歴)は、重みの保存のあとに書く(v103: 保存できなかった回の「採用: いいえ」が履歴にも残るように。
+    //   v102 までは保存の前に書いていたため、保存に失敗した回も履歴には「採用」と残っていた)
+    await upstashCmd(["LPUSH", TUNING_LOG_KEY, JSON.stringify(record)]).catch(() => {});
+    await upstashCmd(["LTRIM", TUNING_LOG_KEY, "0", String(TUNING_LOG_KEEP - 1)]).catch(() => {});
   }
 
   return {
@@ -1506,6 +1573,10 @@ async function tuneModelOnHistoryInner(deps, currentWeights, runAt, opts) {
     newParams: record.newParams,
     // v102(B / ★2): 関門の種類・交差検証の結果・自社予想の記録での確認・新リーグの照合
     gateMode: record.gateMode, cv: record.cv, ownRecordsGuard: record.ownRecordsGuard, holdoutBaseEval: record.holdoutBaseEval,
+    // v103 ★5 / D: 引き分けの調整の要約・今夜の全件で決めた表(関門に関わらず。挑戦者用)・挑戦者に渡す重み
+    drawByLeague: record.drawByLeague,
+    drawFittedTable: (drawStep && drawStep.ran === true) ? (drawStep.fittedTable === undefined ? null : drawStep.fittedTable) : undefined,
+    ungated,
     crashGuard: record.crashGuard, memoryCheck: record.memoryCheck, memory: record.memory,
     method: record.method,
     leagueChecks: record.leagueChecks, leagueCheckErrors: record.leagueCheckErrors,

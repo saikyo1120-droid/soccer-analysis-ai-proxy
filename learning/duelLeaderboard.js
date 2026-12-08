@@ -95,17 +95,20 @@ function validatePick({ playerId, nickname, fixtureId, pick, record, nowMs }) {
 /**
  * ピックを保存する(検証済み前提)。上限超過は正直に断る。
  */
-async function storePick(deps, { playerId, nickname, fixtureId, pick, nowMs }) {
+async function storePick(deps, { playerId, nickname, fixtureId, pick, nowMs, aiPick }) {
   const { upstashCmd } = deps;
   const key = `${PICKS_KEY_PREFIX}${fixtureId}`;
   const count = await upstashCmd(["HLEN", key]).catch(() => null);
   if (Number(count) >= MAX_PICKS_PER_FIXTURE) {
     return { ok: false, reason: "fixture_full", messageJa: `この試合の参加が上限(${MAX_PICKS_PER_FIXTURE}人)に達しました。` };
   }
-  const val = JSON.stringify({ p: pick, n: sanitizeNickname(nickname), at: new Date(nowMs).toISOString() });
+  // v103 ★6: ピックした時点の AI の公式の予想(a)も一緒に残す。採点は、この値と比べる。
+  //   公式の予想がキックオフ前に直前版へ更新されることがあっても、「自分が勝負した相手の答え」があとから変わらない(後出しにならない)。
+  const val = JSON.stringify({ p: pick, n: sanitizeNickname(nickname), at: new Date(nowMs).toISOString(), ...(VALID_PICKS.has(aiPick) ? { a: aiPick } : {}) });
   await upstashCmd(["HSET", key, String(playerId), val]);
   await upstashCmd(["EXPIRE", key, String(PICKS_TTL_SEC)]).catch(() => {});
-  return { ok: true, closesAtNote: "締切: キックオフ1分前(それまで何度でも変更できます)" };
+  // v103 ★6: 残した AI の予想を返す(端末の控えをこれに合わせる。残せなかったときは null)
+  return { ok: true, closesAtNote: "締切: キックオフ1分前(それまで何度でも変更できます)", aiPick: VALID_PICKS.has(aiPick) ? aiPick : null };
 }
 
 /**
@@ -138,7 +141,9 @@ async function scoreFixtureDuels(deps, fixtureId, aiPick, actualWinner, nowMs) {
       const userPick = pickObj && pickObj.p;
       if (!VALID_PICKS.has(userPick)) continue;
       const userHit = userPick === actualWinner;
-      const aiHit = aiPick === actualWinner;
+      // v103 ★6: ピックした時点の AI の予想が残っていれば、それと比べる(無い古いピックは、記録の予想と比べる=従来どおり)
+      const aiPickForThis = VALID_PICKS.has(pickObj && pickObj.a) ? pickObj.a : aiPick;
+      const aiHit = aiPickForThis === actualWinner;
       const outcome = userHit && !aiHit ? "W" : (!userHit && aiHit ? "L" : "D");
       const pKey = `${PLAYER_KEY_PREFIX}${playerId}`;
       // v97(全体監査): 参加者の累計成績を「読めなかった」のに 0 から始めて上書きしない

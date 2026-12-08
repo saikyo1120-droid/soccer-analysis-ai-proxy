@@ -137,6 +137,7 @@ const {
   computeMatchProbabilitiesRaw, // v97: 判定に使った最終確率(finalProbs)の記録用
   FEATURE_LABELS_JA, // v98: 学習計画の「データ不足」内訳の表示名
   computeNegativeLogLikelihood, decideWeightGate, // v100: 重み採否の関門(検証LogLoss)
+  effectiveWeightsFor, stripWeightsExtras, // v103 ★5: その大会で実際に使う重み(リーグ群別の ρ・引き分け帯)
   // v62: 学習した大会かどうかの判定は下の learnedComp を使う(requireは末尾にまとめる)
 } = require("./predictionModel");
 // ---- 2026年8月・「本当に毎日賢くなるAI」フェーズ ----
@@ -194,6 +195,8 @@ const clubEloMod = require("./clubElo");
 const xgCollectMod = require("./xgCollect");
 // v57: スタメン確定ウォッチ(答え合わせ時に朝版vs直前版のBrierを両方採点)
 const lineupWatchMod = require("./lineupWatch");
+// v103 D: 挑戦者モデル(関門なしで学ぶ裏のモデルを、同じ試合で採点して比べる)
+const challengerMod = require("./challenger");
 const { BACKFILL_META_KEY, activateFromMeta, activeLeagueIds } = require("./historicalBackfill"); // v102 ★2: 学習に実際に使っているリーグ
 // ① 学習によって「予測がどう変わったか」の記録
 const { computePredictionShift } = require("./predictionShift");
@@ -276,7 +279,7 @@ const OWN_PRED_RECENT_KEEP = 2000;
  *     取りこぼしても「最新の数件が次回に回る」だけで、重複・欠落は起きない。
  *   weeklyDigest.js にも同じ実装の双子がある(循環requireを避けるための意図的な複製)。
  */
-async function lrangeAllChunked(upstashCmdFn, key, chunkSize) {
+async function lrangeAllChunked(upstashCmdFn, key, chunkSize, state) {
   const size = Number.isFinite(chunkSize) && chunkSize > 0 ? chunkSize : 100;
   const out = [];
   try {
@@ -287,6 +290,8 @@ async function lrangeAllChunked(upstashCmdFn, key, chunkSize) {
     }
   } catch (e) {
     console.error(`[lrangeAllChunked] ${key} の分割読み出しに失敗しました(${out.length}件まで取得済みでしたが、半端な学習を避けるため全体を失敗として扱います):`, e.message);
+    // v103: 「読めなかった」と「0件」を、呼び出し側が区別できるようにする(渡されたときだけ印を付ける。戻り値は今までどおり空)
+    if (state && typeof state === "object") state.failed = true;
     return [];
   }
   return out;
@@ -457,8 +462,28 @@ function mergeLineupWatch(a, b) {
     morningHitsToday: (a.morningHitsToday || 0) + (b.morningHitsToday || 0),
     preKickHitsToday: (a.preKickHitsToday || 0) + (b.preKickHitsToday || 0),
     changedToday: (a.changedToday || 0) + (b.changedToday || 0),
+    promotedToday: (a.promotedToday || 0) + (b.promotedToday || 0), // v103 ★6
     cumulative: b.cumulative || a.cumulative || null,
   };
+}
+// ---- v103: 同日再実行の合算(挑戦者・直前版の関門) ----
+/** 挑戦者: 状態・比較・判定は「実際に判定できた、あとの回」の値。今日の件数(同居させた予想・採点・計算の確かめ)は合算する */
+function mergeChallengerToday(previous, current) {
+  const pick = (current && current.available) ? current : (previous || current || null);
+  if (!pick || !previous || !current || !previous.today || !current.today) return pick;
+  const add = (k) => {
+    const a = Number.isFinite(previous.today[k]) ? previous.today[k] : null, b = Number.isFinite(current.today[k]) ? current.today[k] : null;
+    return (a === null && b === null) ? null : (a || 0) + (b || 0);
+  };
+  return { ...pick, today: { stamped: add("stamped"), scored: add("scored"), pipelineChecked: add("pipelineChecked"), pipelineMismatch: add("pipelineMismatch") } };
+}
+/** 直前版の関門: 「実際に判定できた回」の値を残す(記録を読めず判定しなかった回の値で上書きしない)。今日答え合わせした更新済みの試合の件数は合算する */
+function mergePreKickPromotion(previous, current) {
+  const judged = (x) => !!(x && x.gate && x.gate.recordsReadFailed !== true);
+  const pick = judged(current) ? current : (judged(previous) ? previous : (current || previous || null));
+  if (!pick || !previous || !current || !previous.resolvedToday || !current.resolvedToday) return pick;
+  const add = (k) => (previous.resolvedToday[k] || 0) + (current.resolvedToday[k] || 0);
+  return { ...pick, resolvedToday: { promoted: add("promoted"), promotedPreKickHits: add("promotedPreKickHits"), promotedMorningHits: add("promotedMorningHits") } };
 }
 function pickFitRecord(a, b) {
   const has = (x) => x && ((Number.isFinite(x.samples) && x.samples > 0) || x.adopted === true || x.saved === true);
@@ -684,6 +709,9 @@ function mergeGrowthLogs(previous, current) {
     learningAgenda: current.learningAgenda || previous.learningAgenda || null,
     agendaAppliedToday: current.agendaAppliedToday || previous.agendaAppliedToday || null,
     learningProof: current.learningProof || previous.learningProof || null,
+    // v103: 挑戦者・直前版の関門は「その日、実際に判定できた回」の値を残す(後の実行が読めなかった回でも前の実測を消さない)
+    challenger: mergeChallengerToday(previous.challenger, current.challenger),
+    preKickPromotion: mergePreKickPromotion(previous.preKickPromotion, current.preKickPromotion),
     // AI知能計測ラウンド(ご指示①〜⑨): 知能レポート(自己評価・成長率など)も
     // 「その日最後に計算できた値」を残す(後の実行がまだ計算していなくても
     // 前の実行の実測を消さない)。
@@ -1452,6 +1480,8 @@ async function runDailyLearning(deps) {
   //   朝版 vs 直前版のBrier比較は**一度も成功していなかった**(学習・予測の本体には影響なし)。
   //   修正は宣言を前へ移すだけ(値・使い方は不変)。v92_ops_hardening_test ⑤ で固定。
   const lineupWatchScored = { n: 0, morningSum: 0, preKickSum: 0 }; // v57: 朝版vs直前版
+  // v103 D: 挑戦者モデルの今日の実測(採点した件数・予想に同居させた件数・王者の計算の確かめ)
+  let challengerScoredToday = 0, challengerStampedToday = 0, challengerPipelineChecked = 0, challengerPipelineMismatch = 0;
   const pendingIds = (await upstashCmd(["LRANGE", "learn:ownpred:pending", "0", String(OWN_PREDICT_RESOLVE_CAP - 1)]).catch(() => [])) || [];
   // ---- v97(全体監査): 保留中の記録を MGET でまとめ読みし、「読めなかった」を区別する ----
   //   旧実装は1件ずつ upstashGetJSON(失敗→null)で読み、null なら「記録が無い」と見なして
@@ -1561,7 +1591,11 @@ async function runDailyLearning(deps) {
             ? record.learnedCompetition
             : (record.leagueId ? learnedComp.classifyLearnedCompetition(record.leagueId, record.league).learned : null);
           // v101①: 市場オッズと合成できた予想か(オッズなし=自前モデル単独)。予想時の実測から機械的に決まる
-          record.marketScores.oddsPresent = !!(record.marketImplied && Number.isFinite(record.marketImplied.homePct) && Number.isFinite(record.marketImplied.awayPct));
+          // v103 ★6: 公式の予想を直前版に差し替えた記録は、直前の市場オッズで作った確率(朝はオッズが無かった試合でも「オッズあり」)
+          const oddsForPublished = (record.promoted && record.preKick && record.preKick.marketImplied) || record.marketImplied;
+          record.marketScores.oddsPresent = !!(oddsForPublished && Number.isFinite(oddsForPublished.homePct) && Number.isFinite(oddsForPublished.awayPct));
+          // v103: 大会の番号(リーグ別の表で大会の印を出すため。番号の無い旧記録は null)
+          record.marketScores.leagueId = (record.leagueId !== null && record.leagueId !== undefined && Number.isInteger(Number(record.leagueId)) && Number(record.leagueId) > 0) ? Number(record.leagueId) : null;
           // v104.1 K: 予想時に刻んだ自信ランク(刻印のある記録だけ。無い旧記録を後から分類しない)
           record.marketScores.tier = (record.tier && confidenceTiers.RANKS.includes(record.tier.rank)) ? record.tier.rank : null;
           resolvedScoredToday.push(record.marketScores);
@@ -1572,9 +1606,13 @@ async function runDailyLearning(deps) {
       //   キックオフ前に登録された分だけが対象(後出し不可はAPI側で保証済み)。
       //   採点後はピックを削除するため二重採点は起こらない。失敗しても学習は止めない。
       try {
+        // v103 ★6: 採点は、ピックに残した「選んだ時点の AI の予想」と比べる。残っていない古いピック(v103 より前の登録)の相手は、
+        //   朝の予想(公式の予想を直前版に更新した試合では record.morning)→ 記録の予想 の順(端末の照合と同じ順)。
+        const duelAiFallback = (record.morning && ["home", "draw", "away"].includes(record.morning.predictedWinner))
+          ? record.morning.predictedWinner : record.predictedWinner;
         const duelRes = await scoreFixtureDuels(
           { upstashCmd, upstashGetJSON, upstashSetJSON },
-          fixtureIdStr, record.predictedWinner, actualWinner, runAt.getTime()
+          fixtureIdStr, duelAiFallback, actualWinner, runAt.getTime()
         );
         if (duelRes.scored > 0) duelScoredToday += duelRes.scored;
         duelRes.errors.slice(0, 3).forEach((e2) => errors.push(e2));
@@ -1582,7 +1620,8 @@ async function runDailyLearning(deps) {
 
       // ---- v57「スタメン確定ウォッチ」: 朝版と直前版のBrierを両方採点する ----
       //   直前版が実測で朝版を上回り続けるかを、この累積だけで判断できるようにする
-      //   (直前情報レイヤーは表示のみで、公式の予想・学習は朝版のまま)。
+      //   (v102 まで: 直前情報レイヤーは表示のみで、公式の予想・学習は朝版のまま。v103 ★6 から: この累積で関門が開いている間だけ、
+      //    キックオフ前に公式の予想を直前版に更新する。更新した試合も、朝の版(record.morning)と比べ続ける)。
       try {
         const pkScore = lineupWatchMod.scoreResolvedPreKick(record);
         if (pkScore) {
@@ -1593,9 +1632,25 @@ async function runDailyLearning(deps) {
           lineupWatchScored.morningHits = (lineupWatchScored.morningHits || 0) + (pkScore.morningHit ? 1 : 0);
           lineupWatchScored.preKickHits = (lineupWatchScored.preKickHits || 0) + (pkScore.preKickHit ? 1 : 0);
           lineupWatchScored.changed = (lineupWatchScored.changed || 0) + (pkScore.changed ? 1 : 0);
+          // v103 ★6: 公式の予想を直前版に差し替えた試合の数と、その的中(直前版 / 朝版)
+          if (pkScore.promoted) {
+            lineupWatchScored.promoted = (lineupWatchScored.promoted || 0) + 1;
+            lineupWatchScored.promotedPreKickHits = (lineupWatchScored.promotedPreKickHits || 0) + (pkScore.preKickHit ? 1 : 0);
+            lineupWatchScored.promotedMorningHits = (lineupWatchScored.promotedMorningHits || 0) + (pkScore.morningHit ? 1 : 0);
+          }
           if (record.marketScores) record.marketScores.lineupCompare = pkScore;
         }
       } catch (e) { warn(`lineup_prekick_score_failed:${fixtureIdStr}`, e); } // 採点は付加情報。失敗しても答え合わせ本体は続行(v92: 痕跡は残す)
+
+      // ---- v103 D「挑戦者モデル」: 王者と挑戦者を同じ試合で採点する(挑戦者の予想が同居している記録だけ) ----
+      //   比べるのは朝の版・確率の較正の前どうし(公式の予想が直前版に差し替わっていても、朝の版で比べる)。
+      try {
+        const duelScore = challengerMod.scoreDuel(record);
+        if (duelScore && record.marketScores) {
+          record.marketScores.duel = duelScore;
+          challengerScoredToday++;
+        }
+      } catch (e) { warn(`challenger_duel_score_failed:${fixtureIdStr}`, e); }
 
       // ---- Failure Learning(ご要望①): 外れた場合は「何故外れたのか」を分類して保存する ----
       // 従来は正解/不正解のカウントだけで、原因は一切記録していなかった。
@@ -1683,7 +1738,11 @@ async function runDailyLearning(deps) {
       // ---- 精度証明ラウンド⑤: ROI採点(オッズが記録されている試合のみ) ----
       // 「AIの予想勝敗に毎回1単位を賭けたら」という仮想収支で市場と比較する。
       // オッズの無い試合は正直に集計外として件数だけ数える(でっち上げない)。
-      const roiScore = scoreRoiForRecord(record);
+      // v103 ★6: 記録にあるオッズは朝のもの。公式の予想を直前版に差し替えた試合は、朝の予想で数える(朝のオッズと朝の予想の組にそろえる)
+      const morningPickForRoi = record.morning && record.morning.predictedWinner;
+      const roiScore = scoreRoiForRecord(morningPickForRoi
+        ? { ...record, predictedWinner: morningPickForRoi, correct: morningPickForRoi === actualWinner }
+        : record);
       if (roiScore) {
         roiAggToday.bets++;
         roiAggToday.staked++;
@@ -1698,7 +1757,10 @@ async function runDailyLearning(deps) {
       // ご要望の「AI自身が毎日仮説を立てる→次の試合で検証→当たれば知識として採用、
       // 外れたら破棄」をこの自社予測モデルの枠組みで実装したもの。
       if (record.stateHypothesis && record.originTeamEn) {
-        if (record.correct) {
+        // v103 ★6: 仮説(どちらが優位か)は朝の予想について書いた文なので、朝の予想が当たったかで確かめる
+        const hypothesisCorrect = (record.morning && record.morning.predictedWinner)
+          ? record.morning.predictedWinner === actualWinner : record.correct;
+        if (hypothesisCorrect) {
           try {
             await knowledgeStore.saveKnowledgeItem({
               teamEn: record.originTeamEn, category: "predictionHypothesis", type: "analysis",
@@ -1876,11 +1938,14 @@ async function runDailyLearning(deps) {
   // 精度証明ラウンド: 直近の解決済み予測(似た試合の検索と重み学習で共有し、
   // 同一実行内で learn:ownpred:recent を二度読みしない。第8次監査の方針を維持)
   let recentRecordsShared = null;
+  let recentRecordsReadFailed = false; // v103: 一覧を読めなかった回か(読めなかった回の一覧は空。「0件」とは区別する)
   async function loadRecentRecordsOnce() {
     if (recentRecordsShared) return recentRecordsShared;
     // v86: 窓が2000件になったため、一括読み(LRANGE 0..-1)ではなく分割読み出しを使う
     // (一括だと1応答が約4MBになり、Upstash RESTの応答上限を超えて失敗する恐れがある)。
-    const raw = await lrangeAllChunked(upstashCmd, "learn:ownpred:recent", 100);
+    const readState = { failed: false };
+    const raw = await lrangeAllChunked(upstashCmd, "learn:ownpred:recent", 100, readState);
+    if (readState.failed) recentRecordsReadFailed = true;
     recentRecordsShared = raw.map((s) => { try { return JSON.parse(s); } catch (e) { return null; } }).filter(Boolean);
     return recentRecordsShared;
   }
@@ -2047,6 +2112,21 @@ async function runDailyLearning(deps) {
         displayCalibrationMapOnce = rawMap ? JSON.parse(rawMap) : null;
       } catch (e) { warn("display_calibration_map_read_failed", e); displayCalibrationMapOnce = null; }
     }
+  }
+  // ---- v103 D「挑戦者モデル」: 挑戦者の重みもループの前に1回だけ読む ----
+  //   読めなかった日・まだ無い日・王者と同じ重みの日は、挑戦者の予想を記録に同居させない(王者の予想は何も変わらない)。
+  let challengerWeightsOnce = null;
+  if (upstashEnabled && !storedWeightsReadError && challengerMod.optionsFromEnv().enabled) {
+    try {
+      const rawCh = await upstashCmd(["GET", challengerMod.CHALLENGER_KEY]);
+      const parsedCh = rawCh ? (typeof rawCh === "object" ? rawCh : JSON.parse(rawCh)) : null;
+      if (parsedCh && challengerMod.metaOf(parsedCh) && isSaneWeights(parsedCh)) {
+        const fullCh = { ...EXTENDED_DEFAULT_WEIGHTS, ...parsedCh };
+        if (!challengerMod.sameModel(fullCh, { ...EXTENDED_DEFAULT_WEIGHTS, ...storedWeightsOnce })) challengerWeightsOnce = fullCh;
+      } else if (parsedCh) {
+        warn("challenger_weights_invalid_at_prediction");
+      }
+    } catch (e) { warn("challenger_weights_read_failed", e); challengerWeightsOnce = null; }
   }
   for (const team of (storedWeightsReadError ? [] : predictionPool)) {
     if (newPredictionsLogged >= OWN_PREDICT_LOG_CAP) { predictionStoppedReason = "cap"; break; }
@@ -2274,7 +2354,10 @@ async function runDailyLearning(deps) {
       const features = built.features;
 
 
-      const weights = { ...EXTENDED_DEFAULT_WEIGHTS, ...storedWeightsRaw }; // 過去バージョンの重みにも新しいキーを補完
+      // v103 ★5: 重みにリーグ群別の引き分けの調整(表)が入っていれば、この試合の大会の群の ρ・引き分け帯を効かせる。
+      //   記録(weightsSnapshot)には効かせた値を残し、表そのものは残さない(記録を太らせない)。
+      //   表が無い・表に無い大会では、従来とまったく同じ重み(同じ記録)になる。
+      const weights = stripWeightsExtras(effectiveWeightsFor({ ...EXTENDED_DEFAULT_WEIGHTS, ...storedWeightsRaw }, fxLeagueId)); // 過去バージョンの重みにも新しいキーを補完
       // 2026年8月・ご指示①③④の証明: 「昨日の学習が今日の予測に反映された」を
       // ログで示せるよう、今日の予測が実際に使った重みのversion/更新時刻を記録する。
       // 重みは予測のたびにストレージから読み直すため、昨日更新された重みは
@@ -2496,6 +2579,23 @@ async function runDailyLearning(deps) {
           capturedAt: runAt.toISOString(),
         },
       };
+      // ---- v103 D「挑戦者モデル」: 同じ試合を挑戦者の重みでも計算して、記録に同居させる(画面には出さない) ----
+      //   ① 同じ手順の関数で王者も計算し直し、上で記録した勝敗・確率(較正の前)と食い違わないことを確かめる
+      //      (食い違えば、挑戦者との比較が「同じ手順どうし」でなくなる。件数を記録に残す)
+      //   ② 挑戦者の重みがあり、王者と中身が違う日だけ、挑戦者の勝敗・確率を残す(保存先のコマンドは増えない)
+      try {
+        const pipeCtx = { marketImplied, apifbImplied, leagueId: fxLeagueId };
+        const selfCheck = challengerMod.computePipeline(features, weights, pipeCtx);
+        const champRawProbs = rawFinalProbs || finalProbs;
+        challengerPipelineChecked++;
+        const samePipe = selfCheck.predictedWinner === predictedWinner && !!champRawProbs && !!selfCheck.probs
+          && selfCheck.probs.homeWin === champRawProbs.homeWin && selfCheck.probs.draw === champRawProbs.draw && selfCheck.probs.awayWin === champRawProbs.awayWin;
+        if (!samePipe) { challengerPipelineMismatch++; warn(`challenger_pipeline_mismatch:${fixtureId}`); }
+        if (challengerWeightsOnce) {
+          const chEntry = challengerMod.entryFor(features, challengerWeightsOnce, pipeCtx);
+          if (chEntry) { record.challenger = chEntry; challengerStampedToday++; }
+        }
+      } catch (e) { warn(`challenger_entry_failed:${fixtureId}`, e); }
       // ---- v104.1 K「確信ピック」: 予想を立てた時点の自信ランクを記録に刻む(後出しで変えない) ----
       //   自信=予想カードに出す数字(予想した勝敗の最終確率を、実測で補正した値)。公式戦かつ学習済みの大会だけが対象。
       //   対象外・確率なしのときは rank:null と理由を残す(ランクを付けなかったことも記録)。
@@ -2882,7 +2982,8 @@ async function runDailyLearning(deps) {
           })]).catch(() => {});
         } else {
           // 1件の損失(学習の損失と同じ下限 0.005)と、的中(本番と同じ「引き分け帯」の判定)
-          const lossOf = (rec, w) => {
+          const lossOf = (rec, wIn) => {
+            const w = effectiveWeightsFor(wIn, rec.leagueId); // v103 ★5(表が無ければ wIn そのもの)
             const po = predictOutcomeV2(rec.features, w);
             const rho = w && Number.isFinite(w.rho) ? w.rho : 0;
             const pr = computeMatchProbabilitiesRaw(po.homeLambda, po.awayLambda, undefined, rho);
@@ -3275,6 +3376,22 @@ async function runDailyLearning(deps) {
           await upstashCmd(["LTRIM", "learn:weights:history", "-30", "-1"]);
         } catch (e) { warn("corpus_weights_history_failed", e); }
       }
+      // ---- v103 ★5: リーグ群別の引き分けの調整を変えた回(始めた・値を更新した・やめた)は、重みの変更履歴にも残す ----
+      if (upstashEnabled && modelTuning && modelTuning.ran === true && modelTuning.drawByLeague && modelTuning.drawByLeague.saved === true) {
+        try {
+          const dl = modelTuning.drawByLeague;
+          const cvR = (dl.cv && dl.cv.rho) || null;
+          await upstashCmd(["RPUSH", "learn:weights:history", JSON.stringify({
+            date: dateKey, adopted: true, method: "draw_by_league",
+            oldWeights: {}, newWeights: {},
+            oldLogLoss: cvR ? (cvR.baseLogLoss ?? null) : null, newLogLoss: cvR ? (cvR.candLogLoss ?? null) : null,
+            sampleSize: cvR ? (cvR.n ?? null) : null, holdout: true, gate: "cv", source: "corpus",
+            drawByLeague: { change: dl.change, rhoOffset: dl.rhoOffset, band: dl.band },
+            note: dl.reasonJa || null,
+          })]);
+          await upstashCmd(["LTRIM", "learn:weights:history", "-30", "-1"]);
+        } catch (e) { warn("draw_weights_history_failed", e); }
+      }
       if (upstashEnabled) {
         await upstashCmd(["SET", tunedKey, JSON.stringify({
           ranAt: runAt.toISOString(),
@@ -3451,6 +3568,75 @@ async function runDailyLearning(deps) {
     confidenceTiersToday = { fitted: false, saved: false, stampedToday: { ...tiersStampedToday }, available: false, reasonJa: `自信ランクの学習に失敗しました(${String((e && e.message) || e).slice(0, 80)})。` };
   }
 
+  // ---- v103 D「挑戦者モデル」: 交代の判定 → 交代、または今夜の学習(関門なし) ----
+  //   王者の今夜の学習(④・④-b・ブレンド)がすべて終わったあとに行う。失敗しても、その日の知識・成長ログは必ず残す。
+  let challengerToday = null;
+  try {
+    let recentForChallenger = [], challengerRecordsReadFailed = false;
+    try { recentForChallenger = await loadRecentRecordsOnce(); }
+    catch (e) { challengerRecordsReadFailed = true; warn("challenger_recent_records_read_failed", e); }
+    if (recentRecordsReadFailed && !challengerRecordsReadFailed) { challengerRecordsReadFailed = true; warn("challenger_recent_records_read_failed"); }
+    challengerToday = await challengerMod.runNightly(
+      { upstashEnabled, upstashCmd, upstashSetJSON, warn },
+      {
+        runAt, dateKey, recentRecords: recentForChallenger, recordsReadFailed: challengerRecordsReadFailed, sampleWeightOf,
+        corpus: (modelTuning && modelTuning.ungated) || null,
+        drawTable: (modelTuning && modelTuning.ran === true) ? modelTuning.drawFittedTable : undefined,
+        stampedToday: challengerStampedToday, scoredToday: challengerScoredToday,
+        pipelineChecked: challengerPipelineChecked, pipelineMismatch: challengerPipelineMismatch,
+      });
+    if (challengerToday && challengerToday.promotedToday) weightsUpdated = true;
+    if (challengerToday && challengerToday.available && upstashEnabled) {
+      const prom = await challengerMod.readPromotions({ upstashEnabled, upstashCmd }, 10);
+      challengerToday.promotions = prom.items;
+      if (prom.readFailed) { challengerToday.promotionsReadFailed = true; warn("challenger_promotions_read_failed"); }
+    }
+  } catch (e) {
+    errors.push(`challenger_failed:${e && (e.code || e.message)}`);
+    challengerToday = { available: false, reasonJa: `挑戦者モデルの処理でエラーが発生しました(${String((e && e.message) || e).slice(0, 80)})。` };
+  }
+
+  // ---- v103 ★6「直前版の昇格」: 公式の予想を直前版に差し替えるかどうかの関門(毎晩判定して保存。直前の観測が読む) ----
+  //   前の晩の状態を読めなかった晩は、判定の結果を保存しない(前の状態を、始める条件で上書きしないため)。
+  let preKickGateToday = null;
+  try {
+    let prevGate = null, gateReadFailed = false;
+    if (upstashEnabled) {
+      try {
+        const rawGate = await upstashCmd(["GET", lineupWatchMod.GATE_KEY]);
+        prevGate = rawGate ? (typeof rawGate === "object" ? rawGate : JSON.parse(rawGate)) : null;
+      } catch (e) { gateReadFailed = true; warn("prekick_gate_read_failed", e); }
+    }
+    let recentForGate = [], gateRecordsReadFailed = false;
+    try { recentForGate = await loadRecentRecordsOnce(); }
+    catch (e) { gateRecordsReadFailed = true; warn("prekick_gate_records_read_failed", e); }
+    if (recentRecordsReadFailed && !gateRecordsReadFailed) { gateRecordsReadFailed = true; warn("prekick_gate_records_read_failed"); }
+    // 記録を読めなかった晩は判定しない(「0件」として判定すると、開いている関門が件数不足で閉じてしまう)。前の状態のまま
+    const gate = gateRecordsReadFailed
+      ? (prevGate && typeof prevGate === "object" ? prevGate : null)
+      : lineupWatchMod.evaluatePromotionGate(recentForGate, { nowMs: runAt.getTime(), prev: prevGate });
+    let gateSaved = false;
+    if (upstashEnabled && !gateReadFailed && !gateRecordsReadFailed) {
+      const okGate = await upstashSetJSON(lineupWatchMod.GATE_KEY, gate);
+      gateSaved = okGate !== false;
+      if (!gateSaved) errors.push("prekick_gate_save_failed");
+    }
+    preKickGateToday = {
+      ...(gateRecordsReadFailed ? { reasonJa: "保存先から自社予想の記録を読み出せなかったため、今回は直前版の関門を判定していません(前回の判定のままです)。" } : {}),
+      gate: gate ? { ...gate, saved: gateSaved, ...(gateReadFailed ? { prevReadFailed: true } : {}), ...(gateRecordsReadFailed ? { recordsReadFailed: true } : {}) } : null,
+      // 今日答え合わせした試合のうち、公式の予想を直前版に差し替えていた試合と、その的中(直前版 / 朝版)
+      resolvedToday: {
+        promoted: lineupWatchScored.promoted || 0,
+        promotedPreKickHits: lineupWatchScored.promotedPreKickHits || 0,
+        promotedMorningHits: lineupWatchScored.promotedMorningHits || 0,
+      },
+      noteJa: "朝の予想と直前版(確定スタメン+直前オッズ)を同じ試合で採点した直近30日の実測で決めます。始める条件: 200試合以上・Brier の差が偶然でない(z≥1.64)・的中率が朝の予想より高い。続ける条件: 200試合以上・Brier の差がプラス・的中率の差が −0.5pt 以内。差し替えは必ずキックオフ前で、対決のピックが入っている試合は変えません。",
+    };
+  } catch (e) {
+    errors.push(`prekick_gate_failed:${e && (e.code || e.message)}`);
+    preKickGateToday = { gate: null, reasonJa: `直前版の関門の判定でエラーが発生しました(${String((e && e.message) || e).slice(0, 80)})。` };
+  }
+
   await stage("⑤ 知識ベース更新と成長ログ");
   // ---- ⑤ 今日の知識ベース更新と成長ログ ----
   // Stage E以降: 「事実」の保存先はKnowledge Engine(knowledgeStore.js)に一本化。
@@ -3603,6 +3789,8 @@ async function runDailyLearning(deps) {
         morningHitsToday: lineupWatchScored.morningHits || 0,
         preKickHitsToday: lineupWatchScored.preKickHits || 0,
         changedToday: lineupWatchScored.changed || 0,
+        // v103 ★6: 公式の予想を直前版に差し替えていた試合(今日答え合わせした分)
+        promotedToday: lineupWatchScored.promoted || 0,
         cumulative: cum ? {
           n: cum.n,
           morningBrierAvg: cum.n ? Math.round((cum.morningBrierSum / cum.n) * 1000) / 1000 : null,
@@ -3615,7 +3803,7 @@ async function runDailyLearning(deps) {
             changed: cum.changed || 0,
           } : null,
         } : null,
-        noteJa: "朝版(公式の予想)と直前版(確定スタメン+直前オッズ)を同じ試合で両方採点した実測。公式の予想・学習は朝版のまま。的中率の比較は v101 以降の採点分から貯まります。",
+        noteJa: "朝の予想と直前版(確定スタメン+直前オッズ)を同じ試合で両方採点した実測。公式の予想は、関門(preKickPromotion)が開いている間だけ、キックオフ前に直前版へ更新します。学習の材料(朝のオッズ・特徴量)は朝版のままです。的中率の比較は v101 以降の採点分から貯まります。",
       };
     })(),
     // v57: xG前向き収集の実測(何件見て・何件取得し・何件保存したか)
@@ -3658,6 +3846,10 @@ async function runDailyLearning(deps) {
     probCalibration: probCalibrationToday,
     matchContent: matchContentToday, // v104 J
     confidenceTiers: confidenceTiersToday, // v104.1 K
+    // v103 D: 挑戦者モデル(状態・同じ試合での比較・交代の判定・今夜の学習・交代の履歴)
+    challenger: challengerToday,
+    // v103 ★6: 直前版の差し替えの関門(状態と理由)・今日答え合わせした差し替え済みの試合の成否
+    preKickPromotion: preKickGateToday,
     // v79(案6): 「2つ目の意見」(API-Football予想)ブレンドの学習結果(実測のまま)
     apifbBlendFit: apifbBlendFitToday ? {
       adopted: !!apifbBlendFitToday.adopted, w: apifbBlendFitToday.w ?? 0,
@@ -3751,6 +3943,7 @@ async function runDailyLearning(deps) {
       memoryCheck: modelTuning.memoryCheck ?? null,
       memory: modelTuning.memory ?? null,
       ownRecordsGuard: modelTuning.ownRecordsGuard ?? null,
+      drawByLeague: modelTuning.drawByLeague ?? null, // v103 ★5: リーグ群別の引き分けの調整
       holdoutBaseEval: modelTuning.holdoutBaseEval ?? null,
       // v102 ★2: 新しく足したリーグの照合の結果と、実際に学習に使ったリーグの数
       leagueChecks: modelTuning.leagueChecks ?? null,
@@ -4273,6 +4466,7 @@ module.exports = {
   runDailyLearning, getGrowthLog, getRecentFactsForTeam,
   llmErrorTag, mergeStoreUsage, // v99(テスト対象)
   mergeOddsApiStats, mergeXgCollect, mergeLineupWatch, pickFitRecord, // v101(テスト対象)
+  mergeChallengerToday, mergePreKickPromotion, // v103(テスト対象)
   computeFormScore, predictOutcome, backtestAccuracy, outcomeFromScore,
   DEFAULT_WEIGHTS, REGISTERED_TEAMS, LEARNING_STAGES,
   buildReflectionText, mergeGrowthLogs,

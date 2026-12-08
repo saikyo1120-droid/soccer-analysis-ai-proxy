@@ -137,6 +137,14 @@ function buildSelfDiagnosis(input) {
     const cur = byLeague.get(leagueLabel) || { n: 0, hits: 0, drawActual: 0, drawPredicted: 0, drawHit: 0 };
     cur.n++;
     if (r.correct) cur.hits++;
+    // v103: 大会の番号(画面で大会の印を出すため)。同じ名前の行に別の番号が来たら、取り違えを避けて番号を付けない
+    if (!cur.leagueIdMixed && r.leagueId !== null && r.leagueId !== undefined && r.leagueId !== "" && typeof r.leagueId !== "boolean") {
+      const lid = Number(r.leagueId);
+      if (Number.isInteger(lid) && lid > 0) {
+        if (cur.leagueId === undefined) cur.leagueId = lid;
+        else if (cur.leagueId !== lid) { delete cur.leagueId; cur.leagueIdMixed = true; }
+      }
+    }
     // v78(案4): 引き分けの実際の頻度・予想頻度・的中数もリーグ別に実測する
     // (引き分け帯の学習=案1の効果と弱点をリーグ単位で追えるようにするため)
     if (r.actualWinner === "draw") cur.drawActual++;
@@ -158,6 +166,7 @@ function buildSelfDiagnosis(input) {
     .filter(([, v]) => v.n >= 3)
     .map(([league, v]) => ({
       league, n: v.n,
+      ...((Number.isInteger(v.leagueId) && !v.leagueIdMixed) ? { leagueId: v.leagueId } : {}), // v103
       hitRatePct: round1((v.hits / v.n) * 100),
       drawActualPct: round1((v.drawActual / v.n) * 100),
       drawPredictedPct: round1((v.drawPredicted / v.n) * 100),

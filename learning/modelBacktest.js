@@ -22,6 +22,7 @@
 const {
   computeMatchFeatures, predictOutcomeV2, computeMatchProbabilitiesRaw,
   mostLikelyScoreline, topScorelinesFrom, marketProbabilities,
+  effectiveWeightsFor, // v103 ★5
 } = require("./predictionModel");
 
 const OUTCOMES = ["home", "draw", "away"];
@@ -30,8 +31,10 @@ const OUTCOMES = ["home", "draw", "away"];
 function predictRow(row, weights) {
   // v102(B): 過去試合の行が対戦成績(それ以前の直接対戦)を持っていれば使う。持っていない行(v3 以前の形式)は従来どおり無し
   const f = computeMatchFeatures(row.homeCtx, row.awayCtx, row.h2h || null);
-  const { homeLambda, awayLambda, predictedWinner } = predictOutcomeV2(f, weights);
-  const rho = weights && weights.rho ? weights.rho : 0;
+  // v103 ★5: その試合の大会の群の ρ・引き分け帯で測る(重みに表が無ければ、渡された重みそのもの=従来と同じ)
+  const we = effectiveWeightsFor(weights, row.leagueId);
+  const { homeLambda, awayLambda, predictedWinner } = predictOutcomeV2(f, we);
+  const rho = we && we.rho ? we.rho : 0;
   const p = computeMatchProbabilitiesRaw(homeLambda, awayLambda, 8, rho);
   const probs = { home: p.homeWin, draw: p.draw, away: p.awayWin };
   return {

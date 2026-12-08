@@ -81,8 +81,22 @@ function leagueKeyOf(name, country) {
 //      従来は累計 Brier だけで、的中率も 30 日窓も無かった)
 function emptyOddsBucket() { return { n: 0, hits: 0, brierSum: 0, logLossSum: 0 }; }
 function emptyLineupCompare() {
-  return { n: 0, morningHits: 0, preKickHits: 0, morningBrierSum: 0, preKickBrierSum: 0, morningLogLossSum: 0, preKickLogLossSum: 0, changed: 0, changedPreKickHits: 0, changedMorningHits: 0 };
+  return {
+    n: 0, morningHits: 0, preKickHits: 0, morningBrierSum: 0, preKickBrierSum: 0, morningLogLossSum: 0, preKickLogLossSum: 0, changed: 0, changedPreKickHits: 0, changedMorningHits: 0,
+    // v103 ★6: 試合ごとの Brier の差(朝 − 直前)の和と2乗和(偶然でない差かを z で見るため)。古い集計には無い → 0 として足す。
+    //   dN = 差を積んだ試合数(v103 以降の採点分)。promoted = 公式の予想を直前版に差し替えた試合と、その的中(直前版 / 朝版)
+    dN: 0, dBrier: 0, dBrierSq: 0, promoted: 0, promotedPreKickHits: 0, promotedMorningHits: 0,
+  };
 }
+// v103 D: 王者(公開中のモデル)と挑戦者(関門なしで学ぶ裏のモデル)を同じ試合で採点した集計。
+//   dLogLoss / dLogLossSq = 試合ごとの LogLoss の差(王者 − 挑戦者。プラス = 挑戦者が良い)の和と2乗和
+function emptyDuel() {
+  return {
+    n: 0, champHits: 0, chalHits: 0, champBrierSum: 0, chalBrierSum: 0, champLogLossSum: 0, chalLogLossSum: 0,
+    dLogLoss: 0, dLogLossSq: 0, changed: 0, changedChalHits: 0, changedChampHits: 0,
+  };
+}
+const round8 = (v) => Math.round(v * 1e8) / 1e8;
 
 function skillOf(avgLogLoss, avgBrier) {
   const ll = Number.isFinite(avgLogLoss) ? Math.round((1 - avgLogLoss / LN3) * 1000) / 10 : null;
@@ -305,6 +319,8 @@ function buildDailyAccuracy(scoredList) {
         a.byLeague[lk] = a.byLeague[lk] || { n: 0, hits: 0 };
         a.byLeague[lk].n++;
         if (mk.hit) a.byLeague[lk].hits++;
+        // v103: 大会の番号(画面で大会の印を出すため)。同じ名前の行に別の番号が来たら、取り違えを避けて番号を外す
+        if (lk !== BY_LEAGUE_OTHER_KEY) noteLeagueId(a.byLeague[lk], s.leagueId);
         // v101: リーグ別の引き分け較正の材料(実際の引き分け数と、予想した引き分け確率の合計)
         if (mk.actual === "draw") a.byLeague[lk].drawActual = (a.byLeague[lk].drawActual || 0) + 1;
         if (mk.probs && Number.isFinite(mk.probs.draw)) {
@@ -344,6 +360,36 @@ function buildDailyAccuracy(scoredList) {
             if (lc.preKickHit) a.lineup.changedPreKickHits++;
             if (lc.morningHit) a.lineup.changedMorningHits++;
           }
+          // v103 ★6: 試合ごとの差(朝 − 直前。プラス = 直前版が良い)と、差し替えた試合の成否
+          const dB = lc.morningBrier - lc.preKickBrier;
+          a.lineup.dN = (a.lineup.dN || 0) + 1;
+          a.lineup.dBrier = round8((a.lineup.dBrier || 0) + dB);
+          a.lineup.dBrierSq = round8((a.lineup.dBrierSq || 0) + dB * dB);
+          if (lc.promoted) {
+            a.lineup.promoted = (a.lineup.promoted || 0) + 1;
+            if (lc.preKickHit) a.lineup.promotedPreKickHits = (a.lineup.promotedPreKickHits || 0) + 1;
+            if (lc.morningHit) a.lineup.promotedMorningHits = (a.lineup.promotedMorningHits || 0) + 1;
+          }
+        }
+        // v103 D: 王者 vs 挑戦者(挑戦者の予想が記録にある試合だけ。両方とも同じ試合で採点)
+        const du = s.duel;
+        if (du && Number.isFinite(du.champLogLoss) && Number.isFinite(du.chalLogLoss) && Number.isFinite(du.champBrier) && Number.isFinite(du.chalBrier)) {
+          a.duel = a.duel || emptyDuel();
+          a.duel.n++;
+          if (du.champHit) a.duel.champHits++;
+          if (du.chalHit) a.duel.chalHits++;
+          a.duel.champBrierSum = round4(a.duel.champBrierSum + du.champBrier);
+          a.duel.chalBrierSum = round4(a.duel.chalBrierSum + du.chalBrier);
+          a.duel.champLogLossSum = round4(a.duel.champLogLossSum + du.champLogLoss);
+          a.duel.chalLogLossSum = round4(a.duel.chalLogLossSum + du.chalLogLoss);
+          const dL = du.champLogLoss - du.chalLogLoss;
+          a.duel.dLogLoss = round8(a.duel.dLogLoss + dL);
+          a.duel.dLogLossSq = round8(a.duel.dLogLossSq + dL * dL);
+          if (du.changed) {
+            a.duel.changed++;
+            if (du.chalHit) a.duel.changedChalHits++;
+            if (du.champHit) a.duel.changedChampHits++;
+          }
         }
       }
     }
@@ -362,6 +408,15 @@ function buildDailyAccuracy(scoredList) {
     }
   }
   return agg;
+}
+
+/** v103: リーグ別の入れ物に大会の番号を持たせる。別の番号が来た行は、取り違えを避けて番号なし(leagueIdMixed)にする */
+function noteLeagueId(bucket, leagueId) {
+  if (!bucket || bucket.leagueIdMixed) return;
+  const id = Number(leagueId);
+  if (leagueId === null || leagueId === undefined || leagueId === "" || typeof leagueId === "boolean" || !Number.isInteger(id) || id <= 0) return;
+  if (bucket.leagueId === undefined || bucket.leagueId === null) { bucket.leagueId = id; return; }
+  if (bucket.leagueId !== id) { delete bucket.leagueId; bucket.leagueIdMixed = true; }
 }
 
 function emptyDailyAccuracy() {
@@ -417,6 +472,11 @@ function mergeDailyAccuracy(a, b) {
         const dst = out.oneX2.byLeague[key];
         dst.n += v.n || 0;
         dst.hits += v.hits || 0;
+        // v103: 大会の番号(片方で「番号が混ざった」と分かっている行は、合算しても番号なし)
+        if (key !== BY_LEAGUE_OTHER_KEY) {
+          if (v.leagueIdMixed) { delete dst.leagueId; dst.leagueIdMixed = true; }
+          else noteLeagueId(dst, v.leagueId);
+        }
         // v101: 引き分け較正の材料も合算(古い保存形式には無い → 0 として足す)
         if (v.drawActual) dst.drawActual = (dst.drawActual || 0) + v.drawActual;
         if (v.drawPredN) {
@@ -451,7 +511,19 @@ function mergeDailyAccuracy(a, b) {
       for (const k of Object.keys(out.oneX2.lineup)) {
         const v = mp[k];
         if (!Number.isFinite(v)) continue;
-        out.oneX2.lineup[k] = /Sum$/.test(k) ? round4(out.oneX2.lineup[k] + v) : out.oneX2.lineup[k] + v;
+        out.oneX2.lineup[k] = /Sum$/.test(k) ? round4(out.oneX2.lineup[k] + v) : (/^dBrier/.test(k) ? round8(out.oneX2.lineup[k] + v) : out.oneX2.lineup[k] + v);
+      }
+    }
+  }
+  // v103 D: 王者 vs 挑戦者の合算(古い保存形式には無い → 片方だけでも合算)
+  const duelMaps = [a.oneX2?.duel, b.oneX2?.duel].filter((x) => x && typeof x === "object");
+  if (duelMaps.length) {
+    out.oneX2.duel = emptyDuel();
+    for (const mp of duelMaps) {
+      for (const k of Object.keys(out.oneX2.duel)) {
+        const v = mp[k];
+        if (!Number.isFinite(v)) continue;
+        out.oneX2.duel[k] = /Sum$/.test(k) ? round4(out.oneX2.duel[k] + v) : (/^dLogLoss/.test(k) ? round8(out.oneX2.duel[k] + v) : out.oneX2.duel[k] + v);
       }
     }
   }
@@ -551,6 +623,8 @@ function summarizeByLeague(byLeague) {
     .filter(([, v]) => v && v.n > 0)
     .map(([k, v]) => {
       const row = { league: k === BY_LEAGUE_OTHER_KEY ? "その他" : k, n: v.n, hits: v.hits, hitRatePct: round1((v.hits / v.n) * 100) };
+      // v103: 大会の番号(印を出すため。v103 より前の集計だけの行・番号が混ざった行には付かない)
+      if (k !== BY_LEAGUE_OTHER_KEY && Number.isInteger(v.leagueId) && v.leagueId > 0 && !v.leagueIdMixed) row.leagueId = v.leagueId;
       // v101: 引き分け較正(予想した引き分け確率の平均 vs 実際の引き分け率。材料のある行だけ)
       if (v.drawPredN > 0) {
         row.drawActualPct = round1(((v.drawActual || 0) / v.n) * 100);
@@ -619,15 +693,64 @@ function summarizeLineupCompare(lineup) {
   });
   const morning = side(lineup.morningHits, lineup.morningBrierSum, lineup.morningLogLossSum);
   const preKick = side(lineup.preKickHits, lineup.preKickBrierSum, lineup.preKickLogLossSum);
+  // v103 ★6: 試合ごとの差の z(差を積んだ v103 以降の採点分だけ。2件未満・古い集計だけの期間は null)
+  const paired = (() => {
+    const m = lineup.dN || 0;
+    if (m < 2) return { n: m, gain: null, se: null, z: null };
+    const mean = (lineup.dBrier || 0) / m;
+    const variance = Math.max(0, ((lineup.dBrierSq || 0) / m) - mean * mean) * (m / (m - 1));
+    const se = Math.sqrt(variance / m);
+    const z = se > 0 ? mean / se : (mean > 0 ? Infinity : 0);
+    return { n: m, gain: Math.round(mean * 100000) / 100000, se: Math.round(se * 100000) / 100000, z: Number.isFinite(z) ? Math.round(z * 100) / 100 : (z > 0 ? "Infinity" : "-Infinity") };
+  })();
+  const promotedN = lineup.promoted || 0;
   return {
     measurable: true, n,
     morning, preKick,
     deltaHitPt: round1(preKick.hitRatePct - morning.hitRatePct),
     deltaBrier: round4(preKick.avgBrier - morning.avgBrier), // マイナス=直前版が良い
+    // v103 ★6: 対応のある差(朝 − 直前。プラス = 直前版が良い)と、公式の予想を直前版に差し替えた試合の成否
+    paired,
+    promoted: {
+      n: promotedN,
+      preKickHits: lineup.promotedPreKickHits || 0, morningHits: lineup.promotedMorningHits || 0,
+      preKickHitRatePct: promotedN ? round1(((lineup.promotedPreKickHits || 0) / promotedN) * 100) : null,
+      morningHitRatePct: promotedN ? round1(((lineup.promotedMorningHits || 0) / promotedN) * 100) : null,
+    },
     changed: lineup.changed || 0,
     changedPreKickHits: lineup.changedPreKickHits || 0,
     changedMorningHits: lineup.changedMorningHits || 0,
-    noteJa: "同じ試合について、朝の公式予想と、確定スタメン・直前オッズで計算し直した直前版を両方採点したもの。Brier の差がマイナスなら直前版の方が確率が良い。「判定が変わった試合」は直前版が別の勝敗を選んだ試合の数と、その的中数です(★6 の判断材料。公式の予想は朝版のまま)。",
+    noteJa: "同じ試合について、朝の公式予想と、確定スタメン・直前オッズで計算し直した直前版を両方採点したもの。Brier の差がマイナスなら直前版の方が確率が良い。「判定が変わった試合」は直前版が別の勝敗を選んだ試合の数と、その的中数です(★6 の関門の判断材料。関門が開いていない間、公式の予想は朝版のまま)。",
+  };
+}
+
+/** v103 D: 王者(公開中のモデル)と挑戦者(関門なしで学ぶ裏のモデル)の、同じ試合での比較 */
+function summarizeDuel(duel) {
+  if (!duel || !(duel.n > 0)) {
+    return { measurable: false, reasonJa: "王者と挑戦者の比較は、この機能(v103)の追加後に答え合わせした分から記録されます(挑戦者の予想が記録にある試合のみ)。" };
+  }
+  const n = duel.n;
+  const side = (hits, brierSum, llSum) => ({
+    hits, hitRatePct: round1((hits / n) * 100), avgBrier: round4(brierSum / n), avgLogLoss: round4(llSum / n),
+    skill: skillOf(llSum / n, brierSum / n),
+  });
+  const mean = (duel.dLogLoss || 0) / n;
+  let se = null, z = null;
+  if (n >= 2) {
+    const variance = Math.max(0, ((duel.dLogLossSq || 0) / n) - mean * mean) * (n / (n - 1));
+    se = Math.sqrt(variance / n);
+    z = se > 0 ? mean / se : (mean > 0 ? Infinity : 0);
+  }
+  return {
+    measurable: true, n,
+    champion: side(duel.champHits || 0, duel.champBrierSum || 0, duel.champLogLossSum || 0),
+    challenger: side(duel.chalHits || 0, duel.chalBrierSum || 0, duel.chalLogLossSum || 0),
+    logLossGain: Math.round(mean * 100000) / 100000, // プラス = 挑戦者のほうが LogLoss が小さい(良い)
+    se: se === null ? null : Math.round(se * 100000) / 100000,
+    z: z === null ? null : (Number.isFinite(z) ? Math.round(z * 100) / 100 : (z > 0 ? "Infinity" : "-Infinity")),
+    accDeltaPt: round1((((duel.chalHits || 0) - (duel.champHits || 0)) / n) * 100),
+    changed: duel.changed || 0, changedChallengerHits: duel.changedChalHits || 0, changedChampionHits: duel.changedChampHits || 0,
+    noteJa: "同じ試合について、公開中のモデル(王者)と、関門なしで毎晩学ぶ裏のモデル(挑戦者)の予想を両方採点したもの(朝の版・確率の較正の前どうし)。LogLoss の差がプラスなら、挑戦者のほうが確率の質が良いことを表します。この数字は期間内の全部の試合の合算です。交代の判定(いまの挑戦者の系統だけ・直近30日)は、日次レポートの「王者と挑戦者」の欄にあります。",
   };
 }
 
@@ -681,6 +804,7 @@ function summarizeAccuracy(agg) {
       // v101: オッズあり/なし別・朝版 vs 直前版
       out.markets.oneX2.byOdds = summarizeByOdds(a.byOdds);
       out.markets.oneX2.lineupCompare = summarizeLineupCompare(a.lineup);
+      out.markets.oneX2.duel = summarizeDuel(a.duel); // v103 D
       // v104.1 K: 予想時に刻んだ自信ランク別の実績(刻印のある記録だけ)
       out.markets.oneX2.byTier = confidenceTiers.summarizeByTier(a.byTier);
     }
@@ -833,4 +957,5 @@ module.exports = {
   summarizeAccuracy, saveDailyAccuracy, getAccuracyTrend, readDailyAggregates,
   skillOf, summarizeByLeague, summarizeByLearned, leagueKeyOf, LN3, UNIFORM_BRIER_3WAY, // v100
   summarizeByOdds, summarizeLineupCompare, emptyOddsBucket, emptyLineupCompare, // v101
+  emptyDuel, summarizeDuel, noteLeagueId, // v103
 };

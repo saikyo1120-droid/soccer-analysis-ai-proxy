@@ -92,7 +92,9 @@ function decideCvGate(stats, opts) {
   let reasonJa;
   if (!checks.enough) reasonJa = `検証に使えた記録が${n === null ? 0 : n}件で、統計的に判断できる件数(${o.minN}件)に達していません。`;
   else if (fc === null || fc === 0) reasonJa = "どの区間でも候補を作れなかったため、比べるものがありません。";
-  else if (!checks.gainOk) reasonJa = `束ねた改善が${r4(gain)}で、意味のある大きさ(${o.minGain}以上)に達していません。`;
+  // v103: 改善が下限のすぐ下のとき、4桁に丸めると「0.001 で、0.001 以上に達していません」と読めてしまう(本番 12/8 の実例: 0.00096)。
+  //   丸めた値が下限以上に見えるときだけ、5桁で出す。
+  else if (!checks.gainOk) reasonJa = `束ねた改善が${(gain !== null && Number.isFinite(gain) && Math.round(gain * 10000) / 10000 >= o.minGain) ? String(Math.floor(gain * 100000) / 100000) : r4(gain)}で、意味のある大きさ(${o.minGain}以上)に達していません。`;
   else if (!checks.zOk) reasonJa = `改善は${r4(gain)}ありましたが、z=${r2(z)}で、偶然と区別できる水準(${o.minZ}以上)に達していません。`;
   else if (!checks.foldsOk) reasonJa = `改善した区間が${pf}/${fc}で、ほぼ全部の区間(${needFolds}以上)では改善していません(一部の時期だけの当たりの可能性)。`;
   else if (!checks.accOk) reasonJa = `確率の質は改善しましたが、的中率が${r2(acc)}pt 変化し、許容幅(−${o.accTolPt}pt)を超えて下がりました。`;

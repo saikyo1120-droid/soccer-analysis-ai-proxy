@@ -110,7 +110,7 @@ async function collectLeagueKnowledge(deps, runAt, dateKey) {
   let extendedLeaguesProcessed = 0;
   let leagueFactsSavedToday = 0;
   let leagueFactsDuplicateToday = 0;
-  const leagueFactsToday = []; // growthLogの表示専用
+  const leagueFactsToday = []; // growthLogの表示専用(v103: 各行に大会の番号 leagueId を持たせる。画面で大会の印を出すため)
 
   for (const league of targets) {
     try {
@@ -131,7 +131,7 @@ async function collectLeagueKnowledge(deps, runAt, dateKey) {
             leagueEn: entity, category: "leagueStandings", type: "fact",
             statement, computedAt: runAt.toISOString(), source: "API-Footballの実データ(/standings)",
           });
-          if (result.saved) { leagueFactsSavedToday++; leagueFactsToday.push({ leagueJa: league.nameJa, statement, category: "leagueStandings" }); }
+          if (result.saved) { leagueFactsSavedToday++; leagueFactsToday.push({ leagueJa: league.nameJa, leagueId: Number.isInteger(Number(leagueId)) && Number(leagueId) > 0 ? Number(leagueId) : null, statement, category: "leagueStandings" }); }
           else if (result.reason === "DUPLICATE") leagueFactsDuplicateToday++;
           touchedThisLeague = true;
         }
@@ -146,7 +146,7 @@ async function collectLeagueKnowledge(deps, runAt, dateKey) {
             leagueEn: entity, category: "leagueTopScorers", type: "fact",
             statement, computedAt: runAt.toISOString(), source: "API-Footballの実データ(/players/topscorers)",
           });
-          if (result.saved) { leagueFactsSavedToday++; leagueFactsToday.push({ leagueJa: league.nameJa, statement, category: "leagueTopScorers" }); }
+          if (result.saved) { leagueFactsSavedToday++; leagueFactsToday.push({ leagueJa: league.nameJa, leagueId: Number.isInteger(Number(leagueId)) && Number(leagueId) > 0 ? Number(leagueId) : null, statement, category: "leagueTopScorers" }); }
           else if (result.reason === "DUPLICATE") leagueFactsDuplicateToday++;
           touchedThisLeague = true;
         }
@@ -161,7 +161,7 @@ async function collectLeagueKnowledge(deps, runAt, dateKey) {
             leagueEn: entity, category: "leagueTopAssists", type: "fact",
             statement, computedAt: runAt.toISOString(), source: "API-Footballの実データ(/players/topassists)",
           });
-          if (result.saved) { leagueFactsSavedToday++; leagueFactsToday.push({ leagueJa: league.nameJa, statement, category: "leagueTopAssists" }); }
+          if (result.saved) { leagueFactsSavedToday++; leagueFactsToday.push({ leagueJa: league.nameJa, leagueId: Number.isInteger(Number(leagueId)) && Number(leagueId) > 0 ? Number(leagueId) : null, statement, category: "leagueTopAssists" }); }
           else if (result.reason === "DUPLICATE") leagueFactsDuplicateToday++;
           touchedThisLeague = true;
         }
