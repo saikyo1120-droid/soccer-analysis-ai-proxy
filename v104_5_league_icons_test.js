@@ -149,9 +149,11 @@ t("B3 おかしな URL・文字は、画像として出さない(提供元の置
 // ============ C. 画面の各所 ============
 console.log(" C. 画面の各所(リーグ名を出している所)");
 t("C1 本日の試合: リーグごとの見出しに、その大会の印が付く(同じ名前でも、国が違えば別の印。番号の無い大会は共通の形)", () => {
-  const sb = { VZ, escapeHtml: VZ.esc, fixtureRowHtml: (f) => `<row id="${f.id}">` };
+  // v104.7: 一覧を「リーグごとの箱」にした。見出しは、箱を開け閉めするボタンの中(<span class="fixture-league-header">)。印の付け方は、v104.5 のまま
+  const sb = { VZ, escapeHtml: VZ.esc, fixtureRowHtml: (f) => `<row id="${f.id}">`, uiIsNonJa: () => true, classifyFixtureStatus: () => "upcoming",
+    FIXTURE_STATUS_ORDER: { live: 0, upcoming: 1, other: 2, finished: 3 }, fixtureCountryKey: (c) => String(c || "").toLowerCase(), fixtureCountryJa: () => null };
   vm.createContext(sb);
-  vm.runInContext(fnSource("fixturesByLeagueHtml"), sb);
+  for (const fn of ["fixtureCountrySortKey", "fixtureCountryLabel", "fixtureLeagueLabel", "fixtureLeagueKey", "groupFixturesByLeague", "fixtureLeagueSectionHtml", "fixturesByLeagueHtml"]) vm.runInContext(fnSource(fn), sb);
   const html = sb.fixturesByLeagueHtml([
     { id: 1, league: "Premier League", leagueId: 39, leagueLogo: LOGO(39), country: "England" },
     { id: 2, league: "Premier League", leagueId: 412, leagueLogo: LOGO(412), country: "Botswana" },
@@ -159,15 +161,17 @@ t("C1 本日の試合: リーグごとの見出しに、その大会の印が付
     { id: 4, league: "J1 League", leagueId: 98, leagueLogo: null, country: "Japan" },
     { id: 5, league: null, country: null },
   ]);
-  const heads = html.match(/<h3 class="fixture-league-header">[\s\S]*?<\/h3>/g) || [];
-  assert.strictEqual(heads.length, 4, "見出しの数: " + heads.length);
-  assert.strictEqual(imgSrcOf(heads[0]), LOGO(39)); assert.ok(heads[0].includes("🏆 Premier League") && heads[0].includes("(England)"));
-  assert.strictEqual(imgSrcOf(heads[1]), LOGO(412)); assert.ok(heads[1].includes("(Botswana)"));
-  assert.strictEqual(imgSrcOf(heads[2]), LOGO(98), "URL が無いときは、番号から作る");
-  assert.strictEqual(imgSrcOf(heads[3]), null); assert.ok(heads[3].includes('<span class="vz-lgi" aria-hidden="true"><svg') && heads[3].includes("その他の大会"));
-  // 印は見出しの頭(文字の前)。見出しの文字そのものは、これまでと同じ
-  for (const hd of heads) assert.ok(/^<h3 class="fixture-league-header"><span class="vz-lgi" aria-hidden="true">.*?<\/span>🏆 /.test(hd), hd.slice(0, 200));
-  assert.ok(html.indexOf('<row id="1">') < html.indexOf('<row id="3">') && html.indexOf('<row id="3">') < html.indexOf('<row id="2">'), "同じ大会の試合が、1つの見出しの下にまとまっていない");
+  const boxes = html.split('<section class="fixture-league-group fx-lg"').slice(1);
+  assert.strictEqual(boxes.length, 4, "リーグの箱の数: " + boxes.length);
+  const box = (key) => { const b = boxes.find((x) => x.startsWith(` data-lg="${key}"`)); assert.ok(b, "箱が無い: " + key); return b; };
+  const head = (key) => { const m = /<span class="fixture-league-header">[\s\S]*?<\/span><span class="fx-lg-meta">/.exec(box(key)); assert.ok(m, "見出しが無い: " + key); return m[0]; };
+  assert.strictEqual(imgSrcOf(head("id:39")), LOGO(39)); assert.ok(head("id:39").includes('<span class="fx-lg-name">Premier League</span>') && head("id:39").includes("(England)"));
+  assert.strictEqual(imgSrcOf(head("id:412")), LOGO(412)); assert.ok(head("id:412").includes("(Botswana)"));
+  assert.strictEqual(imgSrcOf(head("id:98")), LOGO(98), "URL が無いときは、番号から作る");
+  assert.strictEqual(imgSrcOf(head("nm:|")), null); assert.ok(head("nm:|").includes('<span class="vz-lgi" aria-hidden="true"><svg') && head("nm:|").includes("その他の大会"));
+  // 印は見出しの頭(文字の前)
+  for (const key of ["id:39", "id:412", "id:98", "nm:|"]) assert.ok(/^<span class="fixture-league-header"><span class="vz-lgi" aria-hidden="true">.*?<\/span><span class="fx-lg-t"><span class="fx-lg-name">/.test(head(key)), head(key).slice(0, 200));
+  assert.ok(box("id:39").includes('<row id="1">') && box("id:39").includes('<row id="3">') && !box("id:39").includes('<row id="2">') && box("id:412").includes('<row id="2">'), "同じ大会の試合が、1つの箱にまとまっていない");
 });
 t("C2 予想カード(2種類)・試合の分析の上の帯・答え合わせできた試合・外した試合の反省・リーグ別の表・向いているリーグに、印を付けている", () => {
   const count = (s) => MAIN_SRC.split(s).length - 1;

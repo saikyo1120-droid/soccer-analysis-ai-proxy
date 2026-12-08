@@ -3065,7 +3065,7 @@ function isWomensOrYouthFixture(f) {
   return false;
 }
 
-async function handleFixturesToday(query, opts) {
+async function handleFixturesTodayUncached(query, opts) {
   // 第8次監査(Medium)の修正×2:
   //  (1) auto-collect(cron)から呼ばれた場合は jobCall として予算計上し、
   //      利用者用の予約枠(USER_REQUEST_RESERVE)をcronが食い潰さないようにする。
@@ -3123,6 +3123,10 @@ async function handleFixturesToday(query, opts) {
       all = data.response || [];
     }
 
+    // v104.7: リーグごとの表示のための情報(学習している大会か・表示の順番・日本語名)と、追いかけている固定名簿のクラブかどうか
+    const fxLeagueInfo = buildFixtureLeagueInfo(historicalBackfillLib.activeBackfillLeagues());
+    const isTrackedTeamId = await loadTrackedTeamCheck();
+    const clubJaOfId = clubJaNameLookup(); // v104.7: 日本語のクラブ名(検索用。照合表にあるクラブだけ)
     const mapped = all
       .filter((f) => !FIXTURE_NAME_DENYLIST.test((f.league && f.league.name) || ""))
       .filter((f) => !isWomensOrYouthFixture(f)) // v104.1(総点検): 女子・年代別(大会名に出ないものも)
@@ -3131,27 +3135,38 @@ async function handleFixturesToday(query, opts) {
       .filter((f) => !(f.teams && f.teams.home && f.teams.away
         && FIXTURE_TEAM_RESERVE_RE.test(String(f.teams.home.name || ""))
         && FIXTURE_TEAM_RESERVE_RE.test(String(f.teams.away.name || ""))))
-      .map((f) => ({
+      .map((f) => {
+        const fxLeagueId = (f.league && Number.isFinite(Number(f.league.id))) ? Number(f.league.id) : null;
+        const fxLg = fxLeagueId !== null ? (fxLeagueInfo.get(fxLeagueId) || null) : null;
+        return {
         id: f.fixture.id,
         date: f.fixture.date,
         status: f.fixture.status ? f.fixture.status.short : null,
         venue: f.fixture.venue ? f.fixture.venue.name : null,
         league: f.league ? f.league.name : null,
-        leagueId: (f.league && Number.isFinite(Number(f.league.id))) ? Number(f.league.id) : null, // v98
+        leagueId: fxLeagueId, // v98
         leagueLogo: leagueLogoOf(f.league), // v104.5: 大会の印(提供元の URL。無ければ null)
         country: f.league ? f.league.country : null,
+        // v104.7: learned = AIが学習している大会か / leagueRank = リーグの一覧での順番(学習していなければ null)/ leagueJa = 日本語名(学習している大会だけ)
+        //         tracked = どちらかが、AIが追いかけている固定名簿のクラブか(番号で確かめる。照合表が無ければ false)
+        learned: !!fxLg, leagueRank: fxLg ? fxLg.rank : null, leagueJa: fxLg ? fxLg.ja : null,
+        tracked: isTrackedTeamId(f.teams && f.teams.home ? f.teams.home.id : null) || isTrackedTeamId(f.teams && f.teams.away ? f.teams.away.id : null),
         // v98: teamId を添える(試合カードの知識照合・動的クラブの候補記録に使う。名前の推測をしない)
         home: { id: f.teams.home.id ?? null, name: f.teams.home.name, logo: teamLogoOf(f.teams.home), winner: f.teams.home.winner }, // v104.6: 印の URL は形を確かめて通す
         away: { id: f.teams.away.id ?? null, name: f.teams.away.name, logo: teamLogoOf(f.teams.away), winner: f.teams.away.winner },
+        // v104.7: 日本語のクラブ名(照合表にあるクラブだけ。無ければ null。画面の検索が使う)。home / away の中身は変えない
+        homeJa: clubJaOfId(f.teams.home.id), awayJa: clubJaOfId(f.teams.away.id),
         score: f.goals ? { home: f.goals.home, away: f.goals.away } : null,
-      }));
+        };
+      });
     // 利用者目線ラウンドで発見した欠陥の修正:
     //   従来は「キックオフの早い順に80件」で切っていたため、世界で80試合を超える
     //   忙しい日は、日本時間の夕方〜夜の**まだ始まっていない試合が黙って消え**、
     //   「本日は終了した試合しかない」ように見えていた(表示の嘘に相当)。
     //   ライブ・これから、を必ず優先して残し、枠の残りに終了済み(新しい順)を
     //   入れる。省略した件数は正直に返す(prioritizeFixturesForDisplay参照)。
-    const prioritized = prioritizeFixturesForDisplay(mapped, 80);
+    // v104.7: 主な試合(学習している大会・追いかけているクラブの試合)は、状態によらず先に残す(上の prioritizeFixturesForDisplay)
+    const prioritized = prioritizeFixturesForDisplay(mapped, FIXTURES_DISPLAY_CAP, { isPriority: (f) => f.learned === true || f.tracked === true });
     const fixtures = prioritized.fixtures;
 
     // 「ながら解決」: 今日の試合一覧を取得したついでに、記録済みだが未解決のまま
@@ -3198,6 +3213,9 @@ async function handleFixturesToday(query, opts) {
       // 未終了(ライブ中・これから)の試合を切り捨てた件数。通常は0だが、
       // 大会が重なる日は0にならない。画面はこの値を見て文言を変える。
       omittedUnfinishedCount: prioritized.omittedUnfinishedCount || 0,
+      // v104.7: 主な試合(学習している大会・追いかけているクラブ)の数と、そのうち上限で省いた数(ふつうは 0)
+      priorityCount: prioritized.priorityCount || 0,
+      omittedPriorityCount: prioritized.omittedPriorityCount || 0,
     };
     cacheSet(cacheKey, payload, 15 * 60 * 1000);
     return { status: 200, body: payload };
@@ -3206,6 +3224,36 @@ async function handleFixturesToday(query, opts) {
     cacheSetUnlessPerClient(cacheKey, payload, 5 * 60 * 1000, e); // v97: 利用者固有の上限エラーは共有キャッシュに入れない
     return { status: 200, body: payload };
   }
+}
+// ---- v104.7: 同じ時刻に重なった「本日の試合」の取得を、1回にまとめる ----
+//   画面は、開いたときに /api/fixtures/today と /api/predictions/today をほぼ同時に呼ぶ(予想の側も、中で同じ一覧を取りに行く。自己修復の収集も同じ)。
+//   これまでは、一覧が控え(15分)に入るまでの間に重なると、それぞれが提供元の API を呼んでいた(同じ一覧を2〜3回。候補の記録も重なった)。
+//   先に走っている取得があれば、その結果を待って使う。上の処理(handleFixturesTodayUncached)の中身は変えていない。
+//   先の取得が失敗していたとき(その利用者だけの上限など)は、自分の分として取りに行く(他人の失敗を、自分の結果として受け取らない)。
+const fixturesTodayInFlight = new Map(); // 控えの鍵 → 走っている取得
+/** 控えの鍵(上の処理と同じ作り方: 日本時間の日付 + ?leagues= の数字12個まで) */
+function fixturesTodayCacheKey(query) {
+  const leaguesParam = String((query && typeof query.get === "function" && query.get("leagues")) || "")
+    .split(",").map((v) => v.trim())
+    .filter((v) => /^\d{1,6}$/.test(v))
+    .slice(0, 12);
+  return `fixtures:${appDateKey()}:${leaguesParam.join(",")}`;
+}
+async function handleFixturesToday(query, opts) {
+  const key = fixturesTodayCacheKey(query);
+  const cached = cacheGet(key);
+  if (cached) return { status: 200, body: cached };
+  const running = fixturesTodayInFlight.get(key);
+  if (running) {
+    let r = null;
+    try { r = await running; } catch (e) { r = null; }
+    if (r && r.body && r.body.found === true) return r;
+    // 先の取得が失敗していた → 下で、自分の分として取りに行く(失敗が控えに入っていれば、上の処理がそれを返す)
+  }
+  const p = handleFixturesTodayUncached(query, opts);
+  fixturesTodayInFlight.set(key, p);
+  try { return await p; }
+  finally { if (fixturesTodayInFlight.get(key) === p) fixturesTodayInFlight.delete(key); }
 }
 
 /**
@@ -3245,25 +3293,77 @@ function teamLogoOf(team) {
 /** クラブの番号を、正の整数か null にそろえる(大会の番号と同じ決まり) */
 const teamIdOrNull = leagueIdOrNull;
 
-function prioritizeFixturesForDisplay(fixtures, cap) {
-  const live = [], upcoming = [], finished = [];
-  for (const f of fixtures || []) {
-    if (LIVE_STATUSES.has(f.status)) live.push(f);
-    else if (FINISHED_STATUSES.has(f.status)) finished.push(f);
-    else upcoming.push(f);
-  }
+// ---- v104.7(2026年12月8日・利用者の依頼「試合の絞り込みと検索をわかりやすく・リーグごとに分けて」) ----
+//   これまでの上限は「始まっていない試合を、時刻の早い順に80件」で、大会の重みを見ていなかった。
+//   本番の実測(12/8 昼): この日の 147試合のうち表示は80試合・28リーグで、全部が小さなリーグだった(始まっていない7試合も落ちていた)。
+//   試合の多い日(週末)は、同じ決まりで、夜にある主なリーグの試合が一覧から落ちる。「今日のAI予想」も同じ一覧から予想を探すので、一緒に落ちる。
+//   → 主な試合(AIが学習している大会・追いかけている固定名簿のクラブの試合)は、状態によらず先に残す。そのほかの試合は、これまでの決まりで残りの枠に入れる。
+const FIXTURES_DISPLAY_CAP = 80;    // ふだんの上限(これまでと同じ)
+const FIXTURES_PRIORITY_CAP = 150;  // 主な試合の上限(安全のため。ふつうは届かない)
+const FIXTURES_MIN_OTHERS = 20;     // 主な試合が多い日でも、そのほかの試合に残す枠
+/**
+ * @param {Array} fixtures
+ * @param {number} cap - 上限(主な試合の指定が無いときは、全体の上限。あるときは「主な試合 + そのほか」の、ふだんの合計)
+ * @param {{isPriority?: (f) => boolean, priorityCap?: number, minOthers?: number}} [opts] - 省略すると、これまでと同じ動き
+ */
+function prioritizeFixturesForDisplay(fixtures, cap, opts) {
   const byDate = (a, b) => new Date(a.date) - new Date(b.date);
-  live.sort(byDate); upcoming.sort(byDate); finished.sort(byDate);
-  let kept = [...live, ...upcoming].slice(0, cap);
-  // 2026年8月の調査で発見: 画面には「ライブ中・これからの試合は省略されません」と
-  // 断言していたが、未終了の試合が上限(80)を超える日はここで実際に切り捨てていた。
-  // 何件切ったかを数えて返し、画面が嘘をつかないようにする。
-  const omittedUnfinishedCount = Math.max(0, live.length + upcoming.length - kept.length);
-  const room = cap - kept.length;
-  if (room > 0 && finished.length) kept = kept.concat(finished.slice(-room)); // 終了済みは新しい(遅い)ものを優先して残す
-  kept.sort(byDate); // 表示は従来どおり時系列
-  const total = (fixtures || []).length;
-  return { fixtures: kept, totalToday: total, omittedCount: Math.max(0, total - kept.length), omittedUnfinishedCount };
+  // 状態の優先順位つきの上限(これまでの決まり): 試合中・これからを時刻の早い順に → 枠が余れば、終了済みを新しい順に
+  const pick = (list, room) => {
+    const live = [], upcoming = [], finished = [];
+    for (const f of list) {
+      if (LIVE_STATUSES.has(f.status)) live.push(f);
+      else if (FINISHED_STATUSES.has(f.status)) finished.push(f);
+      else upcoming.push(f);
+    }
+    live.sort(byDate); upcoming.sort(byDate); finished.sort(byDate);
+    const lim = Math.max(0, room);
+    let kept = [...live, ...upcoming].slice(0, lim);
+    // 2026年8月の調査で発見: 画面には「ライブ中・これからの試合は省略されません」と
+    // 断言していたが、未終了の試合が上限(80)を超える日はここで実際に切り捨てていた。
+    // 何件切ったかを数えて返し、画面が嘘をつかないようにする。
+    const unfinishedCut = Math.max(0, live.length + upcoming.length - kept.length);
+    const rest = lim - kept.length;
+    if (rest > 0 && finished.length) kept = kept.concat(finished.slice(-rest)); // 終了済みは新しい(遅い)ものを優先して残す
+    return { kept, unfinishedCut };
+  };
+  const all = fixtures || [];
+  const isPriority = opts && typeof opts.isPriority === "function" ? opts.isPriority : null;
+  const total = all.length;
+  if (!isPriority) {
+    const r = pick(all, cap);
+    r.kept.sort(byDate); // 表示は従来どおり時系列
+    return { fixtures: r.kept, totalToday: total, omittedCount: Math.max(0, total - r.kept.length), omittedUnfinishedCount: r.unfinishedCut };
+  }
+  const pri = [], oth = [];
+  for (const f of all) { let is = false; try { is = !!isPriority(f); } catch (e) { is = false; } (is ? pri : oth).push(f); }
+  const priorityCap = opts && Number.isInteger(opts.priorityCap) && opts.priorityCap >= 0 ? opts.priorityCap : FIXTURES_PRIORITY_CAP;
+  const minOthers = opts && Number.isInteger(opts.minOthers) && opts.minOthers >= 0 ? opts.minOthers : FIXTURES_MIN_OTHERS;
+  const rp = pick(pri, priorityCap);
+  const ro = pick(oth, Math.max(minOthers, cap - rp.kept.length));
+  const kept = rp.kept.concat(ro.kept);
+  kept.sort(byDate);
+  return {
+    fixtures: kept, totalToday: total, omittedCount: Math.max(0, total - kept.length),
+    omittedUnfinishedCount: rp.unfinishedCut + ro.unfinishedCut,
+    priorityCount: rp.kept.length, omittedPriorityCount: pri.length - rp.kept.length,
+  };
+}
+/** v104.7: リーグの一覧で、学習している大会を並べる順番の頭(5大リーグ → J1 → 欧州カップ)。残りは、学習の一覧(historicalBackfill)の順 */
+const FIXTURE_LEAGUE_DISPLAY_HEAD = [39, 140, 78, 135, 61, 98, 2, 3, 848];
+/**
+ * v104.7: いま学習している大会(保存済みデータセットに入っているもの)の「表示の順番」と「日本語名」の表を作る(純関数)。
+ * @param {Array<{id:number, nameJa?:string}>} activeLeagues - historicalBackfill.activeBackfillLeagues()
+ * @returns {Map<number, {rank:number, ja:(string|null)}>}
+ */
+function buildFixtureLeagueInfo(activeLeagues) {
+  const list = (Array.isArray(activeLeagues) ? activeLeagues : []).filter((l) => l && Number.isInteger(l.id));
+  const ids = [];
+  for (const id of FIXTURE_LEAGUE_DISPLAY_HEAD) if (list.some((l) => l.id === id) && !ids.includes(id)) ids.push(id);
+  for (const l of list) if (!ids.includes(l.id)) ids.push(l.id);
+  const out = new Map();
+  ids.forEach((id, i) => { const l = list.find((x) => x.id === id); out.set(id, { rank: i, ja: l && typeof l.nameJa === "string" && l.nameJa ? l.nameJa : null }); });
+  return out;
 }
 
 // ---- 2026年8月・利用者目線ラウンド: 「今日のAI予想」を開いた瞬間に見せる ----
@@ -3587,7 +3687,10 @@ async function handlePredictionsToday() {
     // 監査での指摘: 一覧は最大80件返るのに予想の照合は先頭60件だけだったため、
     // 夜の試合が61番目以降に来た日は「本日は対象試合がない」と誤って断定していた。
     // 表示上限と揃える。v97: 80回の GET → 較正マップ込みで MGET 1〜2回(往復・コマンド数の削減)。
-    const target = fixtures.slice(0, 80);
+    // v104.7: 一覧は時刻の順。先頭から80件で切ると、主な試合の多い日に、あとの時刻の試合の予想が落ちていた。
+    //   予想があるのは「学習している大会の試合」と「追いかけているクラブの試合」なので、それを先に並べてから選ぶ(一覧の上限の中なので、ふつうは全部が入る)。
+    const isMainFixture = (f) => f && (f.learned === true || f.tracked === true);
+    const target = [...fixtures.filter(isMainFixture), ...fixtures.filter((f) => !isMainFixture(f))].slice(0, FIXTURES_PRIORITY_CAP + FIXTURES_MIN_OTHERS);
     try {
       // v104 J: 試合内容モデル(較正の件数の開示用)も同じ MGET で読む(+1キー・往復は増えない)
       // v104.1 K: 自信ランクの学習結果(境と実績)も同じ MGET で読む(+1キー)
@@ -5412,10 +5515,44 @@ async function loadClubIdByName() {
     // 作り直した表が空(保存先を読めなかったときの形)で、前の表に中身があるなら、前の表を使い続ける(クラブが一度に全部消えることはない)
     const next = buildClubIdByName(byId);
     if (next.size > 0 || clubIdByNameState.map.size === 0) clubIdByNameState.map = next;
+    if (byId.size > 0 || !clubIdByNameState.byId) clubIdByNameState.byId = byId; // v104.7: 中身のある照合表そのものも覚えておく(下の loadTrackedTeamCheck)
     clubIdByNameState.src = byId;
   }
   const m = clubIdByNameState.map;
   return (nameEn) => { const v = typeof nameEn === "string" ? m.get(nameEn) : undefined; return v === undefined ? null : v; };
+}
+/**
+ * v104.7: クラブの番号が「AIが追いかけている固定名簿のクラブ」かを確かめる関数を返す。
+ *   照合表(番号 → クラブ)にあって、あとから自動で足した動的クラブでないもの。名前では判定しない(同じ名前の別クラブを拾わない)。
+ *   照合表がまだ無い・読めないときは、どの番号も false(=「学習している大会かどうか」だけで主な試合を決める)。
+ */
+async function loadTrackedTeamCheck() {
+  await loadClubIdByName(); // 照合表を用意する(待つのは 1.5 秒まで。読めなければ、前の表のまま)
+  const byId = clubIdByNameState.byId || null;
+  return (id) => {
+    if (!byId || id === null || id === undefined || id === "" || typeof id === "boolean") return false;
+    const n = Number(id);
+    if (!Number.isFinite(n)) return false;
+    const e = byId.get(n);
+    return !!(e && !e.dynamic);
+  };
+}
+/**
+ * v104.7: クラブの番号から、日本語のクラブ名を引く関数を返す(試合の一覧を、日本語のクラブ名で検索できるようにするため)。
+ *   照合表は、直前の loadTrackedTeamCheck が用意したものを使う(ここでは待たない)。
+ *   照合表に無い・番号がまだ確かめられていない(unverified)・日本語の文字を含む名前を持っていないクラブは null
+ *   (あとから自動で足したクラブは、日本語名の欄に英語名が入っていることがある。それは日本語名として渡さない)。
+ */
+function clubJaNameLookup() {
+  const byId = clubIdByNameState.byId || null;
+  return (id) => {
+    if (!byId || id === null || id === undefined || id === "" || typeof id === "boolean") return null;
+    const n = Number(id);
+    if (!Number.isFinite(n)) return null;
+    const e = byId.get(n);
+    if (!e || e.unverified || typeof e.nameJa !== "string" || !e.nameJa) return null;
+    return /[\u3040-\u30ff\u3400-\u9fff]/.test(e.nameJa) ? e.nameJa : null;
+  };
 }
 
 // ============================================================================
@@ -11846,6 +11983,8 @@ module.exports = {
   __v1045ForTest: { leagueLogoOf, leagueIdOrNull, LEAGUE_LOGO_RE },
   // v104.6: クラブの印(クラブチームのアイコン)の検証用(本番では誰も呼ばない)
   __v1046ForTest: { teamLogoOf, teamIdOrNull, TEAM_LOGO_RE, buildClubIdByName, loadClubIdByName, CLUB_ID_LOOKUP_WAIT_MS },
+  // v104.7: 試合の一覧(リーグごとの表示・主な試合を先に残す)の検証用(本番では誰も呼ばない)
+  __v1047ForTest: { fixturesTodayCacheKey, fixturesTodayInFlight, buildFixtureLeagueInfo, loadTrackedTeamCheck, clubJaNameLookup, clubIdByNameState, FIXTURES_DISPLAY_CAP, FIXTURES_PRIORITY_CAP, FIXTURES_MIN_OTHERS, FIXTURE_LEAGUE_DISPLAY_HEAD },
   // v104: 会話の改良と試合内容の予測の検証用(本番では誰も呼ばない)
   __v104ForTest: {
     handleDiscuss, buildDiscussSystemPrompt, parseDiscussOutputForMode, sanitizeDiscussHistory, sanitizeDiscussProfile,

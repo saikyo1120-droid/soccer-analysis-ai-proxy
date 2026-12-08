@@ -1078,6 +1078,54 @@
   .ps-picks .ps-pick .vz-avw { grid-row: 1 / span 2; }
   /* ついでに直す(本番の v104.4 にもある): 勝率の数字と「%」が、別の行に分かれることがあった(幅320pxで、回答AIの吹き出しの中の対戦分析。「48」の下の行に「%」)。数字と % は、いつも同じ行に置く */
   .vz-p3 b { white-space: nowrap; }
+  /* ---- v104.7: 試合の一覧(絞り込みの欄・リーグごとの箱) ---- */
+  .fx-tools { display: grid; gap: 8px; margin: 0 0 12px; }
+  .fx-search-lbl { display: block; font-size: 12.5px; font-weight: 600; color: var(--text-secondary); }
+  .fx-search { position: relative; }
+  .fx-search-ico { position: absolute; left: 12px; top: 50%; transform: translateY(-50%); display: inline-flex; color: var(--text-muted); pointer-events: none; }
+  .fx-search #fixtureSearchInput { padding-left: 36px !important; padding-right: 12px !important; }
+  .fx-search #fixtureSearchInput:not(:placeholder-shown) { padding-right: 42px !important; }
+  .fx-search-clear { position: absolute; right: 4px; top: 50%; transform: translateY(-50%); width: 34px; height: 34px; min-height: 0; padding: 0; border: none; border-radius: 50%; background: transparent; color: var(--text-secondary); font-size: 19px; line-height: 1; cursor: pointer; display: inline-flex; align-items: center; justify-content: center; }
+  @media (hover: hover) { .fx-search-clear:hover { background: var(--neutral-wash); color: var(--text-primary); } }
+  .fx-chips { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+  .fx-chip { display: inline-flex; align-items: center; gap: 5px; padding: 8px 12px; border: none; border-radius: 999px; background: var(--surface-2); color: var(--text-secondary); font-size: 12.5px; font-weight: 600; line-height: 1.2; cursor: pointer; white-space: nowrap; }
+  .fx-chip b { font-weight: 700; font-variant-numeric: tabular-nums; opacity: 0.72; }
+  @media (hover: hover) { .fx-chip:hover:not(:disabled):not([aria-pressed="true"]) { color: var(--text-primary); } }
+  .fx-chip[aria-pressed="true"] { background: var(--text-primary); color: var(--surface-1); }
+  .fx-chip[aria-pressed="true"] b { opacity: 0.9; }
+  .fx-chip:disabled { opacity: 0.45; cursor: default; }
+  .fx-chip:focus-visible, .fx-linkbtn:focus-visible, .fx-search-clear:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  .fx-chip.fx-chip-ai { background: transparent; box-shadow: inset 0 0 0 1px var(--hair); }
+  .fx-chip.fx-chip-ai[aria-pressed="true"] { background: var(--accent); color: #fff; box-shadow: none; }
+  .fx-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--critical-fill); display: inline-block; flex: none; }
+  .fx-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; margin: 0 0 6px; }
+  .fx-result { flex: 0 1 auto; min-width: 0; margin: 0; font-size: 12.5px; line-height: 1.5; color: var(--text-secondary); }
+  .fx-linkbtn { border: none; background: var(--surface-2); color: var(--text-primary); font-size: 12px; font-weight: 600; line-height: 1.2; padding: 7px 11px; border-radius: 999px; cursor: pointer; white-space: nowrap; }
+  @media (hover: hover) { .fx-linkbtn:hover { background: var(--neutral-wash); } }
+  .fx-bulk { flex: none; display: inline-flex; flex-wrap: wrap; justify-content: flex-end; gap: 6px; margin-left: auto; }
+  .fx-grp + .fx-grp { margin-top: 16px; }
+  .fx-grp-h { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 8px; margin: 0 0 4px; font-size: 13px; font-weight: 700; color: var(--text-primary); }
+  .fx-grp-h small { font-size: 11.5px; font-weight: 500; color: var(--text-muted); }
+  .fx-grp-empty { margin: 2px 0 0; }
+  .fx-lg { margin: 0; border-top: 1px solid var(--gridline); }
+  .fx-lg.is-last { border-bottom: 1px solid var(--gridline); }
+  .fixture-league-group.fx-lg { margin-bottom: 0; }
+  .fx-lg-h { margin: 0; font-size: inherit; font-weight: inherit; }
+  .fx-lg-btn { display: flex; align-items: center; justify-content: flex-start; gap: 8px; width: 100%; min-height: 46px; margin: 0; padding: 8px 4px; border: none; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; border-radius: 10px; }
+  @media (hover: hover) { .fx-lg-btn:hover { background: var(--neutral-wash); } }
+  .fx-lg-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+  .fx-lg-btn .fixture-league-header { flex: 1 1 auto; min-width: 0; display: flex; align-items: center; gap: 8px; margin: 0; padding: 0; border: none; font-size: 14px; font-weight: 700; color: var(--text-primary); letter-spacing: 0; line-height: 1.35; }
+  .fx-lg-t { flex: 1 1 auto; min-width: 0; overflow-wrap: anywhere; }
+  /* 国名は、ひとかたまりで折り返す(入りきらないときは、国名ごと次の行へ。「(ポル / トガル)」のように途中で切らない) */
+  .fx-lg-btn .fixture-league-country { display: inline-block; max-width: 100%; margin-left: 2px; }
+  .fx-lg-meta { flex: none; display: inline-flex; align-items: center; gap: 9px; font-size: 12px; font-weight: 600; color: var(--text-secondary); white-space: nowrap; }
+  .fx-lg-live { display: inline-flex; align-items: center; gap: 4px; color: var(--critical); }
+  .fx-lg-chev { width: 8px; height: 8px; border-right: 2px solid var(--text-muted); border-bottom: 2px solid var(--text-muted); transform: rotate(-45deg); transition: transform .15s ease; margin: 0 6px 0 0; flex: none; }
+  .fx-lg-btn[aria-expanded="true"] .fx-lg-chev { transform: rotate(45deg); margin-top: -4px; }
+  .fx-lg-body { padding: 0 2px 8px; }
+  #fixtureHowTo[hidden], .fx-tools[hidden], .fx-tools [hidden], .fx-bar[hidden], .fx-bar [hidden], .fx-lg[hidden], .fx-grp[hidden], .fx-lg-body[hidden], .fx-lg-live[hidden], .fx-none[hidden], .fx-grp-empty[hidden], .fixture-card[hidden] { display: none !important; }
+  @media (max-width: 380px) { .fx-lg-live > span:not(.fx-dot) { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; } .fx-lg-meta { gap: 7px; } }
+  @media (prefers-reduced-motion: reduce) { .fx-lg-chev { transition: none; } }
   /* 読み終わるまでは見せない(読み込みが遅い・止まっている間は、色の四角・頭文字が見えたまま。白い札だけが先に出ることがない) */
   .vz-tmi img:not([data-ok]), .vz-tmk img:not([data-ok]), .vz-crest img:not([data-ok]) { visibility: hidden; }
   .fixture-status-heading { font-size: 14px; margin-top: 4px; }
@@ -6313,6 +6361,24 @@
     "【AIの結論】": ["[AI's conclusion]", "【AI的结论】", "[Conclusión de la IA]"],
     "自信なし": ["Low confidence", "信心不足", "Poca confianza"],
     "【AIによる推定】": ["[AI estimate]", "【AI推测】", "[Estimación de la IA]"],
+    "クラブ・リーグ・国・監督の名前で探す": ["Search by club, league, country or manager", "按俱乐部、联赛、国家或主教练姓名搜索", "Buscar por club, liga, país o entrenador"],
+    "例: レアル / プレミアリーグ": ["e.g. Real / Premier League", "例: Real / Premier League", "p. ej.: Real / Premier League"],
+    "検索の文字を消す": ["Clear the search text", "清除搜索内容", "Borrar el texto de búsqueda"],
+    "試合の絞り込み": ["Filter matches", "筛选比赛", "Filtrar partidos"],
+    "延期・中止など": ["Postponed / cancelled", "延期、取消等", "Aplazados / cancelados"],
+    "AIの予想あり": ["With AI prediction", "有AI预测", "Con pronóstico de la IA"],
+    "絞り込みをやめる": ["Clear filters", "取消筛选", "Quitar filtros"],
+    "すべて開く": ["Open all", "全部展开", "Abrir todo"],
+    "すべて閉じる": ["Close all", "全部收起", "Cerrar todo"],
+    "主なリーグ": ["Main leagues", "主要联赛", "Ligas principales"],
+    "AIが学習しているリーグ": ["Leagues the AI learns from", "AI正在学习的联赛", "Ligas de las que aprende la IA"],
+    "そのほかのリーグ": ["Other leagues", "其他联赛", "Otras ligas"],
+    "本日は、主なリーグの試合はありません。": ["There are no main-league matches today.", "今天没有主要联赛的比赛。", "Hoy no hay partidos de las ligas principales."],
+    "条件に合う試合がありません。": ["No matches fit these filters.", "没有符合条件的比赛。", "Ningún partido cumple estos filtros."],
+    "1リーグ・1試合": ["1 league · 1 match", "1个联赛,1场比赛", "1 liga · 1 partido"],
+    "主なリーグの試合と、AIが追跡しているクラブの試合は、すべて表示しています。": ["All matches in the main leagues and all matches of clubs the AI tracks are shown.", "主要联赛的比赛和AI跟踪俱乐部的比赛已全部显示。", "Se muestran todos los partidos de las ligas principales y de los clubes que sigue la IA."],
+    "主なリーグの試合・AIが追跡しているクラブの試合も、1試合を省略しています。": ["1 match in the main leagues or of clubs the AI tracks is also omitted.", "主要联赛的比赛和AI跟踪俱乐部的比赛中,也有1场被省略。", "También se omite 1 partido de las ligas principales o de los clubes que sigue la IA."],
+    "リーグの名前を押すと、そのリーグの試合が開きます。": ["Tap a league name to open its matches.", "点击联赛名称,可展开该联赛的比赛。", "Pulsa el nombre de una liga para abrir sus partidos."],
   });
   var RAWP1044 = [
     ["⦿ ⦿ vs ⦿ — 外部の予測:⦿ / 結果:⦿", "$1 $2 vs $3 — External prediction: $4 / Result: $5", "$1 $2 vs $3 — 外部预测:$4 / 结果:$5", "$1 $2 vs $3 — Predicción externa: $4 / Resultado: $5"],
@@ -6358,6 +6424,14 @@
     ["⦿を比較から外す", "Remove $1 from comparison", "将$1移出比较", "Quitar a $1 de la comparación"],
     ["⦿ — 知識: ⦿ / 記憶: ⦿ / 的中率: ⦿", "$1 — knowledge: $2 / memory: $3 / hit rate: $4", "$1 — 知识: $2 / 记忆: $3 / 命中率: $4", "$1 — conocimiento: $2 / memoria: $3 / acierto: $4"],
     ["S: 自信⦿%以上 / A: ⦿%以上 / B: ⦿%以上 / 自信なし: ⦿%未満", "S: confidence $1%+ / A: $2%+ / B: $3%+ / Low confidence: under $4%", "S: 信心$1%以上 / A: $2%以上 / B: $3%以上 / 信心不足: 低于$4%", "S: confianza $1 %+ / A: $2 %+ / B: $3 %+ / Poca confianza: menos del $4 %"],
+    ["1リーグ・⦿試合", "1 league · $1 matches", "1个联赛,$1场比赛", "1 liga · $1 partidos"],
+    ["⦿リーグ・⦿試合", "$1 leagues · $2 matches", "$1个联赛,$2场比赛", "$1 ligas · $2 partidos"],
+    ["1試合のうち、⦿試合を表示しています。", "Showing $1 of 1 match.", "共1场比赛,当前显示$1场。", "Mostrando $1 de 1 partido."],
+    ["⦿試合のうち、⦿試合を表示しています。", "Showing $2 of $1 matches.", "共$1场比赛,当前显示$2场。", "Mostrando $2 de $1 partidos."],
+    ["本日の試合の中に、「⦿」に当てはまる試合は見つかりませんでした。", "No match for \"$1\" among today's matches.", "今天的比赛中没有找到与「$1」相符的比赛。", "No hay ningún partido para «$1» entre los partidos de hoy."],
+    ["本日の試合の中に、「⦿」に当てはまる試合は見つかりませんでした。監督名でも検索中です…", "No match for \"$1\" among today's matches. Also searching by manager name…", "今天的比赛中没有找到与「$1」相符的比赛。正尝试按主教练姓名搜索…", "No hay ningún partido para «$1» entre los partidos de hoy. También se busca por nombre del entrenador…"],
+    ["本日の試合の中に、「⦿」に当てはまる試合・監督は見つかりませんでした。", "No match or manager for \"$1\" among today's matches.", "今天的比赛中没有找到与「$1」相符的比赛或主教练。", "No hay ningún partido ni entrenador para «$1» entre los partidos de hoy."],
+    ["主なリーグの試合・AIが追跡しているクラブの試合も、⦿試合を省略しています。", "$1 matches in the main leagues or of clubs the AI tracks are also omitted.", "主要联赛的比赛和AI跟踪俱乐部的比赛中,也有$1场被省略。", "También se omiten $1 partidos de las ligas principales o de los clubes que sigue la IA."],
   ];
   for (var rp1044 = 0; rp1044 < RAWP1044.length; rp1044++) P.push([pat(RAWP1044[rp1044][0]), RAWP1044[rp1044][1], RAWP1044[rp1044][2], RAWP1044[rp1044][3]]);
   sortPatterns();
@@ -6493,13 +6567,33 @@
     <h2 class="fold-h"><button type="button" class="fold-btn" id="realFixturesFoldBtn" aria-expanded="false" aria-controls="realFixturesFoldBody"><span class="fold-title">📡 本日の実際の試合</span><span class="fold-chev" aria-hidden="true">▼ 開く</span><span class="fold-meta" id="realFixturesFoldMeta"></span></button></h2>
     <div class="fold-body" id="realFixturesFoldBody" hidden>
       <p class="value-note" style="margin-bottom:10px;">API-Footballから取得した本日の試合です。各試合のボタンを押すと、試合前はAIの見どころ、終了後は答え合わせを見られます。</p>
-      <div style="margin-bottom:10px;">
-        <input type="text" id="fixtureSearchInput" placeholder="例: レアル / プレミアリーグ / イングランド / 監督名" style="width:100%; box-sizing:border-box; padding:9px 12px; border-radius:8px; border:1px solid var(--border); background:var(--surface-2); color:var(--text-primary); font-size:14px;">
-        <p class="value-note" id="fixtureSearchHint" style="margin:6px 0 0; display:none;"></p>
+      <p class="value-note" id="fixtureHowTo" style="margin:-6px 0 10px;" hidden>リーグの名前を押すと、そのリーグの試合が開きます。</p>
+      <!-- v104.7: 検索と絞り込み。何で探せるかを見出しに書き、絞り込みは押すだけのボタンにした(数・押されているかは applyFixtureFilters が入れる)。試合の一覧が届くまでは出さない -->
+      <div class="fx-tools" id="fixtureTools" hidden>
+        <label class="fx-search-lbl" for="fixtureSearchInput">クラブ・リーグ・国・監督の名前で探す</label>
+        <div class="fx-search">
+          <span class="fx-search-ico" aria-hidden="true"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><circle cx="11" cy="11" r="7"></circle><path d="M20 20l-3.6-3.6"></path></svg></span>
+          <input type="text" id="fixtureSearchInput" autocomplete="off" enterkeyhint="search" placeholder="例: レアル / プレミアリーグ" style="width:100%; box-sizing:border-box; padding:9px 12px; border-radius:8px; border:1px solid var(--border); background:var(--surface-2); color:var(--text-primary); font-size:14px;">
+          <button type="button" class="fx-search-clear" id="fixtureSearchClear" aria-label="検索の文字を消す" hidden>×</button>
+        </div>
+        <p class="value-note" id="fixtureSearchHint" style="margin:0; display:none;"></p>
+        <div class="fx-chips" id="fixtureStatusChips" role="group" aria-label="試合の絞り込み" hidden>
+          <button type="button" class="fx-chip" data-fx-status="all" aria-pressed="true"><span>すべて</span> <b>0</b></button>
+          <button type="button" class="fx-chip" data-fx-status="live" aria-pressed="false"><span class="fx-dot" aria-hidden="true"></span><span>試合中</span> <b>0</b></button>
+          <button type="button" class="fx-chip" data-fx-status="upcoming" aria-pressed="false"><span>これから</span> <b>0</b></button>
+          <button type="button" class="fx-chip" data-fx-status="finished" aria-pressed="false"><span>終了</span> <b>0</b></button>
+          <button type="button" class="fx-chip" data-fx-status="other" aria-pressed="false" hidden><span>延期・中止など</span> <b>0</b></button>
+          <button type="button" class="fx-chip fx-chip-ai" data-fx-ai="1" aria-pressed="false"><span>AIの予想あり</span> <b>0</b></button>
+        </div>
       </div>
       <!-- 利用者目線ラウンド: 「終了した試合しかない」ように見える理由(日本時間の
            日付の仕組み)と、表示枠で省略した件数を正直に説明する欄 -->
       <p class="value-note" id="fixturesContextNote" style="display:none; margin:0 0 10px; padding:8px 10px; background:rgba(0,0,0,.04); border-radius:6px;"></p>
+      <div class="fx-bar" id="fixtureListBar" hidden>
+        <p class="fx-result" id="fixtureFilterResult"><span class="fx-result-t" role="status"></span></p>
+        <button type="button" class="fx-linkbtn" id="fixtureFilterClearBtn" hidden>絞り込みをやめる</button>
+        <span class="fx-bulk"><button type="button" class="fx-linkbtn" id="fixtureOpenAllBtn">すべて開く</button><button type="button" class="fx-linkbtn" id="fixtureCloseAllBtn" hidden>すべて閉じる</button></span>
+      </div>
       <div id="realFixturesList"></div>
     </div>
   </div>
@@ -11164,22 +11258,134 @@ function fixtureRowHtml(f) {
 }
 // リーグ別にグループ化した上で、行の並び順（h4見出しは付けず、リーグヘッダーの
 // 直後に並べる）で表示する内部ヘルパー。
-function fixturesByLeagueHtml(fixtures) {
-  const groups = [];
-  const groupIndex = {};
-  fixtures.forEach(f => {
-    const groupKey = `${f.league || "その他"}|${f.country || ""}`;
-    if (!(groupKey in groupIndex)) {
-      groupIndex[groupKey] = groups.length;
-      groups.push({ league: f.league || "その他の大会", country: f.country || "", leagueId: f.leagueId ?? null, leagueLogo: f.leagueLogo || null, fixtures: [] }); // v104.5: 大会の印のための番号と URL
+// ---- v104.7: 国名の日本語(日本語の画面で、リーグの箱の見出し・並び順・検索に使う) ----
+//   提供元(API-Football)の国名は英語(空白の代わりに「-」のものもある)。引くときは、英数字だけの小文字にそろえる。
+//   表に無い国は、提供元の表記のまま出す(名前を作らない)。「World」は、国をまたぐ大会(欧州カップ・代表の大会など)。
+const FIXTURE_COUNTRY_JA = {
+  world: "国際大会", afghanistan: "アフガニスタン", albania: "アルバニア", algeria: "アルジェリア", andorra: "アンドラ", angola: "アンゴラ", antiguaandbarbuda: "アンティグア・バーブーダ",
+  argentina: "アルゼンチン", armenia: "アルメニア", aruba: "アルバ", australia: "オーストラリア", austria: "オーストリア", azerbaijan: "アゼルバイジャン", azerbaidjan: "アゼルバイジャン",
+  bahamas: "バハマ", bahrain: "バーレーン", bangladesh: "バングラデシュ", barbados: "バルバドス", belarus: "ベラルーシ", belgium: "ベルギー", belize: "ベリーズ", benin: "ベナン", bermuda: "バミューダ",
+  bhutan: "ブータン", bolivia: "ボリビア", bosnia: "ボスニア・ヘルツェゴビナ", bosniaandherzegovina: "ボスニア・ヘルツェゴビナ", botswana: "ボツワナ", brazil: "ブラジル", brunei: "ブルネイ", bulgaria: "ブルガリア",
+  burkinafaso: "ブルキナファソ", burundi: "ブルンジ", cambodia: "カンボジア", cameroon: "カメルーン", canada: "カナダ", capeverde: "カーボベルデ", chad: "チャド", chile: "チリ", china: "中国",
+  chinesetaipei: "チャイニーズ・タイペイ", colombia: "コロンビア", comoros: "コモロ", congo: "コンゴ共和国", congodr: "コンゴ民主共和国", costarica: "コスタリカ", crimea: "クリミア", croatia: "クロアチア", cuba: "キューバ",
+  curacao: "キュラソー", cyprus: "キプロス", czechrepublic: "チェコ", czechia: "チェコ", denmark: "デンマーク", djibouti: "ジブチ", dominicanrepublic: "ドミニカ共和国", ecuador: "エクアドル", egypt: "エジプト",
+  elsalvador: "エルサルバドル", england: "イングランド", equatorialguinea: "赤道ギニア", eritrea: "エリトリア", estonia: "エストニア", eswatini: "エスワティニ", ethiopia: "エチオピア", faroeislands: "フェロー諸島",
+  fiji: "フィジー", finland: "フィンランド", france: "フランス", gabon: "ガボン", gambia: "ガンビア", georgia: "ジョージア", germany: "ドイツ", ghana: "ガーナ", gibraltar: "ジブラルタル", greece: "ギリシャ",
+  greenland: "グリーンランド", grenada: "グレナダ", guadeloupe: "グアドループ", guam: "グアム", guatemala: "グアテマラ", guinea: "ギニア", guineabissau: "ギニアビサウ", guyana: "ガイアナ", haiti: "ハイチ",
+  honduras: "ホンジュラス", hongkong: "香港", hungary: "ハンガリー", iceland: "アイスランド", india: "インド", indonesia: "インドネシア", iran: "イラン", iraq: "イラク", ireland: "アイルランド", israel: "イスラエル",
+  italy: "イタリア", ivorycoast: "コートジボワール", jamaica: "ジャマイカ", japan: "日本", jordan: "ヨルダン", kazakhstan: "カザフスタン", kenya: "ケニア", kosovo: "コソボ", kuwait: "クウェート",
+  kyrgyzstan: "キルギス", laos: "ラオス", latvia: "ラトビア", lebanon: "レバノン", lesotho: "レソト", liberia: "リベリア", libya: "リビア", liechtenstein: "リヒテンシュタイン", lithuania: "リトアニア",
+  luxembourg: "ルクセンブルク", macao: "マカオ", macedonia: "北マケドニア", northmacedonia: "北マケドニア", madagascar: "マダガスカル", malawi: "マラウイ", malaysia: "マレーシア", maldives: "モルディブ", mali: "マリ",
+  malta: "マルタ", martinique: "マルティニーク", mauritania: "モーリタニア", mauritius: "モーリシャス", mexico: "メキシコ", moldova: "モルドバ", monaco: "モナコ", mongolia: "モンゴル", montenegro: "モンテネグロ",
+  morocco: "モロッコ", mozambique: "モザンビーク", myanmar: "ミャンマー", namibia: "ナミビア", nepal: "ネパール", netherlands: "オランダ", newcaledonia: "ニューカレドニア", newzealand: "ニュージーランド",
+  nicaragua: "ニカラグア", niger: "ニジェール", nigeria: "ナイジェリア", northernireland: "北アイルランド", northkorea: "北朝鮮", norway: "ノルウェー", oman: "オマーン", pakistan: "パキスタン",
+  palestine: "パレスチナ", panama: "パナマ", papuanewguinea: "パプアニューギニア", paraguay: "パラグアイ", peru: "ペルー", philippines: "フィリピン", poland: "ポーランド", portugal: "ポルトガル",
+  puertorico: "プエルトリコ", qatar: "カタール", reunion: "レユニオン", romania: "ルーマニア", russia: "ロシア", rwanda: "ルワンダ", sanmarino: "サンマリノ", saudiarabia: "サウジアラビア", scotland: "スコットランド",
+  senegal: "セネガル", serbia: "セルビア", seychelles: "セーシェル", sierraleone: "シエラレオネ", singapore: "シンガポール", slovakia: "スロバキア", slovenia: "スロベニア", solomonislands: "ソロモン諸島",
+  somalia: "ソマリア", southafrica: "南アフリカ", southkorea: "韓国", southsudan: "南スーダン", spain: "スペイン", srilanka: "スリランカ", sudan: "スーダン", suriname: "スリナム", sweden: "スウェーデン",
+  switzerland: "スイス", syria: "シリア", tahiti: "タヒチ", tajikistan: "タジキスタン", tanzania: "タンザニア", thailand: "タイ", timorleste: "東ティモール", togo: "トーゴ", trinidadandtobago: "トリニダード・トバゴ",
+  tunisia: "チュニジア", turkey: "トルコ", turkiye: "トルコ", turkmenistan: "トルクメニスタン", uganda: "ウガンダ", ukraine: "ウクライナ", unitedarabemirates: "アラブ首長国連邦", uruguay: "ウルグアイ",
+  usa: "アメリカ", uzbekistan: "ウズベキスタン", vanuatu: "バヌアツ", venezuela: "ベネズエラ", vietnam: "ベトナム", wales: "ウェールズ", yemen: "イエメン", zambia: "ザンビア", zanzibar: "ザンジバル", zimbabwe: "ジンバブエ",
+  // 提供元の別のつづり
+  surinam: "スリナム", capeverdeislands: "カーボベルデ", thegambia: "ガンビア", korearepublic: "韓国", koreadpr: "北朝鮮", macau: "マカオ", swaziland: "エスワティニ", easttimor: "東ティモール", drcongo: "コンゴ民主共和国",
+  uae: "アラブ首長国連邦", unitedstates: "アメリカ", republicofireland: "アイルランド", bosniaherzegovina: "ボスニア・ヘルツェゴビナ", cotedivoire: "コートジボワール",
+  // 小さな国と地域
+  americansamoa: "アメリカ領サモア", anguilla: "アンギラ", bonaire: "ボネール", britishvirginislands: "イギリス領バージン諸島", caymanislands: "ケイマン諸島", centralafricanrepublic: "中央アフリカ",
+  cookislands: "クック諸島", dominica: "ドミニカ国", frenchguiana: "フランス領ギアナ", montserrat: "モントセラト", northerncyprus: "北キプロス", palau: "パラオ", saintkittsandnevis: "セントクリストファー・ネービス",
+  saintlucia: "セントルシア", saintmartin: "サン・マルタン", saintvincentandthegrenadines: "セントビンセント・グレナディーン", samoa: "サモア", saotomeandprincipe: "サントメ・プリンシペ", sintmaarten: "シント・マールテン",
+  tonga: "トンガ", turksandcaicosislands: "タークス・カイコス諸島", tuvalu: "ツバル", usvirginislands: "アメリカ領バージン諸島",
+};
+function fixtureCountryKey(country) {
+  return String(country === null || country === undefined ? "" : country).normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[^a-z0-9]/g, "");
+}
+/** 国名の日本語(表に無ければ null) */
+function fixtureCountryJa(country) {
+  const k = fixtureCountryKey(country);
+  return (k && Object.prototype.hasOwnProperty.call(FIXTURE_COUNTRY_JA, k)) ? FIXTURE_COUNTRY_JA[k] : null;
+}
+/** 漢字で始まる国名の読み(五十音順に並べるためだけに使う。画面には出さない) */
+const FIXTURE_COUNTRY_YOMI = { "国際大会": "コクサイタイカイ", "中国": "チュウゴク", "日本": "ニホン", "韓国": "カンコク", "香港": "ホンコン", "北朝鮮": "キタチョウセン", "中央アフリカ": "チュウオウアフリカ", "北キプロス": "キタキプロス",
+  "南アフリカ": "ミナミアフリカ", "赤道ギニア": "セキドウギニア", "東ティモール": "ヒガシティモール", "北マケドニア": "キタマケドニア", "北アイルランド": "キタアイルランド", "南スーダン": "ミナミスーダン" };
+/**
+ * 「そのほかのリーグ」を並べるための鍵(純関数)。[先頭に置く順, 並べる文字]
+ *   日本語の画面: 日本 → 国際大会 → あとは国名の五十音順(漢字の国名は読みで)。日本語以外の画面: 国際大会(World)→ あとは提供元の表記の順
+ */
+function fixtureCountrySortKey(country) {
+  const k = fixtureCountryKey(country);
+  if (uiIsNonJa()) return [k === "world" ? 0 : 1, String(country || "")];
+  const ja = fixtureCountryJa(country);
+  const label = ja || String(country || "");
+  return [k === "japan" ? 0 : k === "world" ? 1 : 2, (ja && FIXTURE_COUNTRY_YOMI[ja]) || label];
+}
+/** リーグの箱の見出しに出す国名: 日本語の画面は日本語(表にあれば)。日本語以外の画面は、提供元の表記のまま */
+function fixtureCountryLabel(country) {
+  if (!country) return "";
+  if (uiIsNonJa()) return String(country);
+  return fixtureCountryJa(country) || String(country);
+}
+/** リーグの箱の見出しに出すリーグ名: 日本語の画面は、学習しているリーグなら日本語名(サーバーが leagueJa で渡す)。それ以外は、提供元の表記のまま */
+function fixtureLeagueLabel(g) {
+  const ja = g && typeof g.leagueJa === "string" ? g.leagueJa : "";
+  return (!uiIsNonJa() && ja) ? ja : String((g && g.league) || "その他の大会");
+}
+/** リーグの箱を見分ける鍵(開いたリーグを覚えるのにも使う)。大会の番号があれば番号。無ければ「名前|国」 */
+function fixtureLeagueKey(f) {
+  const id = f ? f.leagueId : null;
+  return (id !== null && id !== undefined && id !== "") ? "id:" + id : "nm:" + ((f && f.league) || "") + "|" + ((f && f.country) || "");
+}
+const FIXTURE_STATUS_ORDER = { live: 0, upcoming: 1, other: 2, finished: 3 };
+/**
+ * v104.7: 試合を、リーグごとの箱にまとめる(純関数)。
+ *   箱の並び: 主なリーグ(AIが学習しているリーグ。サーバーの leagueRank の順)→ そのほか(国名の順(fixtureCountrySortKey)→ リーグ名の順)。
+ *   箱の中の並び: 試合中 → これから → 延期・中止など → 終了。同じ状態の中は、時刻の早い順。
+ */
+function groupFixturesByLeague(fixtures) {
+  const byKey = new Map();
+  for (const f of fixtures || []) {
+    if (!f) continue;
+    const key = fixtureLeagueKey(f);
+    let g = byKey.get(key);
+    if (!g) {
+      const rank = (f.leagueRank !== null && f.leagueRank !== undefined && f.leagueRank !== "" && Number.isFinite(Number(f.leagueRank))) ? Number(f.leagueRank) : null;
+      g = { key, league: f.league || null, leagueJa: f.leagueJa || null, country: f.country || "", leagueId: f.leagueId ?? null, leagueLogo: f.leagueLogo || null, main: f.learned === true, rank, fixtures: [] };
+      byKey.set(key, g);
     }
-    groups[groupIndex[groupKey]].fixtures.push(f);
+    if (!g.leagueLogo && f.leagueLogo) g.leagueLogo = f.leagueLogo;
+    g.fixtures.push(f);
+  }
+  const at = (f) => { const t = new Date(f.date).getTime(); return Number.isFinite(t) ? t : Infinity; };
+  const groups = [...byKey.values()];
+  for (const g of groups) {
+    g.fixtures.sort((a, b) => (FIXTURE_STATUS_ORDER[classifyFixtureStatus(a.status)] - FIXTURE_STATUS_ORDER[classifyFixtureStatus(b.status)]) || (at(a) - at(b)) || String(a.id).localeCompare(String(b.id)));
+  }
+  const loc = uiIsNonJa() ? "en" : "ja";
+  // 名前の中の数字は、数として並べる(「Group 9」→「Group 10」。文字として並べると「Group 10」が先に来る。本番の一覧にある形)
+  const cmp = (x, y) => { try { return String(x).localeCompare(String(y), loc, { numeric: true }); } catch (e) { return String(x) < String(y) ? -1 : String(x) > String(y) ? 1 : 0; } };
+  groups.sort((a, b) => {
+    if (a.main !== b.main) return a.main ? -1 : 1;
+    if (a.main) { const d = (a.rank === null ? 1e9 : a.rank) - (b.rank === null ? 1e9 : b.rank); if (d) return d; }
+    const ka = fixtureCountrySortKey(a.country), kb = fixtureCountrySortKey(b.country);
+    return (ka[0] - kb[0]) || cmp(ka[1], kb[1]) || cmp(fixtureLeagueLabel(a), fixtureLeagueLabel(b)) || cmp(a.key, b.key);
   });
-  return groups.map(g => `
-    <div class="fixture-league-group">
-      <h3 class="fixture-league-header">${VZ.leagueIcon(g.leagueId, g.leagueLogo)}🏆 ${escapeHtml(g.league)}${g.country ? `<span class="fixture-league-country">(${escapeHtml(g.country)})</span>` : ""}</h3>
-      ${g.fixtures.map(fixtureRowHtml).join("")}
-    </div>`).join("");
+  return groups;
+}
+/** リーグの箱1つ(見出しのボタン + 中の試合)。最初は閉じた形で作る(開け閉め・数は applyFixtureFilters が入れる) */
+function fixtureLeagueSectionHtml(g, idx) {
+  const bodyId = "fxLgBody-" + idx;
+  const label = fixtureLeagueLabel(g);
+  // リーグ名の中に国名が入っているとき(「チャンピオンシップ(イングランド2部)」「ブラジル全国選手権」「World Cup」など)は、国名を重ねて出さない
+  const countryAll = fixtureCountryLabel(g.country);
+  const country = (countryAll && label.toLowerCase().indexOf(countryAll.toLowerCase()) === -1) ? countryAll : "";
+  const live = g.fixtures.filter((f) => classifyFixtureStatus(f.status) === "live").length;
+  return `
+    <section class="fixture-league-group fx-lg" data-lg="${escapeHtml(g.key)}">
+      <h3 class="fx-lg-h"><button type="button" class="fx-lg-btn" aria-expanded="false" aria-controls="${bodyId}"><span class="fixture-league-header">${VZ.leagueIcon(g.leagueId, g.leagueLogo)}<span class="fx-lg-t"><span class="fx-lg-name">${escapeHtml(label)}</span>${country ? ` <span class="fixture-league-country">(${escapeHtml(country)})</span>` : ""}</span></span><span class="fx-lg-meta"><span class="fx-lg-live"${live ? "" : " hidden"}><span class="fx-dot" aria-hidden="true"></span><span>試合中</span> <b>${live}</b></span><span class="fx-lg-n">${g.fixtures.length}試合</span><span class="fx-lg-chev" aria-hidden="true"></span></span></button></h3>
+      <div class="fx-lg-body" id="${bodyId}" hidden>${g.fixtures.map(fixtureRowHtml).join("")}</div>
+    </section>`;
+}
+/** 試合の並びを、リーグごとの箱の HTML にする(箱は閉じた形) */
+function fixturesByLeagueHtml(fixtures) {
+  return groupFixturesByLeague(fixtures).map((g, i) => fixtureLeagueSectionHtml(g, i)).join("");
 }
 // 2026年8月・優先順位⑤: 「今日の試合検索」用の日本語→英語 検索別名テーブル。
 // API-Footballが返すクラブ名・リーグ名・国名は基本的に英語(現地語)表記のため、
@@ -11237,13 +11443,79 @@ const FIXTURE_SEARCH_ALIASES = [
 // 部分一致するかを判定する。監督名は今日の試合一覧そのものには含まれていない
 // (全チーム分を毎回取得するとAPI予算を圧迫するため)ため、この関数の対象外
 // ―― 監督名検索はfetchCoachSearch/mergeCoachMatchedFixturesで別途扱う。
+// ---- v104.7: 検索の当て方を広げた ----
+//   これまで: 英語の名前(クラブ・リーグ・国)への部分一致と、43件の別名の表だけ。日本語のクラブ名は、表にある20クラブほどしか当たらなかった。
+//   これから:
+//   ・日本語のクラブ名でも当たる。もとは、サーバーが試合の一覧に添える homeJa / awayJa
+//     (AIの持っているクラブの照合表から、提供元のクラブ番号で引いたもの。照合表に無いクラブは null = これまでどおり、英語名と別名の表)。
+//   ・日本語のリーグ名(学習しているリーグ。サーバーの leagueJa)・国名(国名の表)でも当たる。
+//   ・ひらがなでも当たる(れある → レアル)。「・」や空白の有無、ヴ/バ行のゆれ(エールディヴィジ/エールディビジ)を気にしない。
+//   ・アクセント記号の有無を気にしない(munchen → München)。
+//   ・別名の表は、英語の語の切れ目で当てる(部分一致だと「ローマ」で Romania、「インテル」で Winterthur、「アメリカ」で Lausanne が出ていた)。
+/** くらべやすい形にそろえる: 全角/半角・大文字/小文字・アクセント記号・ひらがな→カタカナ */
+function fixtureSearchFold(s) {
+  return String(s === null || s === undefined ? "" : s).normalize("NFKD").replace(/[\u0300-\u036f]/g, "").normalize("NFKC").toLowerCase()
+    .replace(/ø/g, "o").replace(/ł/g, "l").replace(/ß/g, "ss").replace(/æ/g, "ae").replace(/œ/g, "oe").replace(/đ/g, "d").replace(/ı/g, "i")
+    .replace(/[\u3041-\u3096]/g, (c) => String.fromCharCode(c.charCodeAt(0) + 0x60));
+}
+/** 日本語の名前どうしをくらべる形: そろえたうえで、区切りの記号と空白を取り、ヴ → バ行にそろえる */
+function fixtureSearchJaKey(s) {
+  return fixtureSearchFold(s).replace(/[\s\u30fb\u00b7.\-\u2010-\u2015=\/]/g, "")
+    .replace(/ヴァ/g, "バ").replace(/ヴィ/g, "ビ").replace(/ヴェ/g, "ベ").replace(/ヴォ/g, "ボ").replace(/ヴ/g, "ブ");
+}
+/** 英語の語 kw が、名前 h の中に「語の切れ目」で入っているか(roma は "as roma" に当たり、"romania" には当たらない) */
+function fixtureSearchHasWord(h, kw) {
+  if (!h || !kw) return false;
+  const isWordCh = (c) => !!c && /[a-z0-9]/.test(c);
+  for (let i = h.indexOf(kw); i !== -1; i = h.indexOf(kw, i + 1)) {
+    if (!isWordCh(h[i - 1]) && !isWordCh(h[i + kw.length])) return true;
+  }
+  return false;
+}
+/** 試合 f の、ホーム("home")またはアウェイ("away")のクラブの日本語名。サーバーが添えていなければ null(名前を作らない) */
+function fixtureClubJa(f, side) {
+  const v = f ? f[side === "away" ? "awayJa" : "homeJa"] : null;
+  return (typeof v === "string" && v) ? v : null;
+}
+let fxAliasKeys = null;            // 別名の表を、くらべる形にしたもの(最初に使うときに1回だけ作る)
+const fxHayCache = new WeakMap();  // 試合 → くらべる形にした名前(試合ごとに1回だけ作る)
+let fxQueryCache = { raw: null };  // 直前の検索の語(1回の絞り込みで、試合の数だけ同じ語を引くので、そろえた形を使い回す)
+/** 試合の名前(クラブ・リーグ・国)を、くらべる形にしたもの */
+function fixtureSearchHay(f) {
+  const c = fxHayCache.get(f);
+  if (c) return c;
+  const names = [f.home && f.home.name, f.away && f.away.name, f.league, f.country].filter(Boolean).map((x) => String(x));
+  const jaNames = [f.leagueJa, fixtureCountryJa(f.country), fixtureClubJa(f, "home"), fixtureClubJa(f, "away")].filter(Boolean).map((x) => String(x));
+  const all = names.concat(jaNames);
+  const h = { raw: all.map((x) => x.toLowerCase()), fold: all.map(fixtureSearchFold), en: names.map(fixtureSearchFold), ja: jaNames.map(fixtureSearchJaKey) };
+  fxHayCache.set(f, h);
+  return h;
+}
+/** 検索の語を、くらべる形にしたもの(別名の表から引いた英語の語も) */
+function fixtureSearchQuery(rawQuery) {
+  const q = String(rawQuery === null || rawQuery === undefined ? "" : rawQuery).trim().toLowerCase();
+  if (fxQueryCache.raw === q) return fxQueryCache;
+  const qf = fixtureSearchFold(q), qj = fixtureSearchJaKey(q);
+  if (!fxAliasKeys) fxAliasKeys = FIXTURE_SEARCH_ALIASES.map((a) => ({ raw: a.ja.toLowerCase(), key: fixtureSearchJaKey(a.ja), en: a.en.map(fixtureSearchFold) }));
+  const aliasEn = [];
+  if (q) {
+    for (const a of fxAliasKeys) {
+      if (a.raw.indexOf(q) === -1 && !(qj && a.key.indexOf(qj) !== -1)) continue;
+      for (const kw of a.en) if (aliasEn.indexOf(kw) === -1) aliasEn.push(kw);
+    }
+  }
+  fxQueryCache = { raw: q, qf, qj, isJa: /[\u3040-\u30ff\u3400-\u9fff]/.test(qj), aliasEn };
+  return fxQueryCache;
+}
 function fixtureMatchesQuery(f, rawQuery) {
-  const q = (rawQuery || "").trim().toLowerCase();
-  if (!q) return true;
-  const haystacks = [f.home && f.home.name, f.away && f.away.name, f.league, f.country].filter(Boolean).map((s) => s.toLowerCase());
-  if (haystacks.some((h) => h.indexOf(q) !== -1)) return true;
-  const matchedAliases = FIXTURE_SEARCH_ALIASES.filter((a) => a.ja.toLowerCase().indexOf(q) !== -1);
-  return matchedAliases.some((a) => a.en.some((enKw) => haystacks.some((h) => h.indexOf(enKw) !== -1)));
+  const Q = fixtureSearchQuery(rawQuery);
+  if (!Q.raw) return true;
+  if (!f || typeof f !== "object") return false;
+  const H = fixtureSearchHay(f);
+  if (H.raw.some((h) => h.indexOf(Q.raw) !== -1)) return true;                  // そのままの文字で(これまでどおり)
+  if (Q.qf && H.fold.some((h) => h.indexOf(Q.qf) !== -1)) return true;           // そろえた形で(全角/半角・アクセント記号・ひらがな)
+  if (Q.isJa && Q.qj && H.ja.some((h) => h.indexOf(Q.qj) !== -1)) return true;   // 日本語名(区切りの記号・空白・ヴ/バ行のゆれを気にしない)
+  return Q.aliasEn.some((kw) => H.en.some((h) => fixtureSearchHasWord(h, kw))); // 別名の表(英語の語の切れ目で)
 }
 function filterFixturesByQuery(fixtures, rawQuery) {
   return (fixtures || []).filter((f) => fixtureMatchesQuery(f, rawQuery));
@@ -11277,90 +11549,300 @@ let lastFixturesToday = []; // 検索フィルタの元になる、フィルタ�
 let fixtureSearchDebounceTimer = null;
 let fixtureSearchRequestToken = 0;
 
-// フィルタ済みのfixtures配列から、既存の「試合中→これから→終了」3段組みの
-// HTMLを組み立ててlistElに反映する(初期表示・検索結果表示の両方で使う共通処理)。
+// ================================================================
+// v104.7(2026年12月8日・ご要望「試合の絞り込みと検索をわかりやすく。リーグごとにわかりやすく分けて」)
+//   一覧は「リーグごとの箱」(上の groupFixturesByLeague)。絞り込み・検索は、行を作り直さずに「見せる/隠す」だけで行う。
+// ================================================================
+/** 絞り込みの状態(画面を開いている間だけ覚える)。status: all / live / upcoming / finished / other。open: 開いているリーグの鍵(端末に覚える) */
+const fxUi = { status: "all", aiOnly: false, query: "", extraIds: null, open: null };
+/** いま描いてある一覧(リーグの箱のデータと、試合の id → 行の要素) */
+const fxView = { groups: [], rows: new Map() };
+const FIXTURE_OPEN_KEY = "fixtureLeagueOpen";
+function fxReadOpen() {
+  try {
+    const a = JSON.parse(localStorage.getItem(FIXTURE_OPEN_KEY) || "[]");
+    return new Set((Array.isArray(a) ? a : []).filter((x) => typeof x === "string" && x.length > 0 && x.length <= 160).slice(-80));
+  } catch (e) { return new Set(); /* 覚えられない端末・壊れた値: 何も開いていない状態から始める */ }
+}
+function fxWriteOpen() {
+  try { localStorage.setItem(FIXTURE_OPEN_KEY, JSON.stringify([...fxUi.open].slice(-80))); } catch (e) { /* 覚えられない端末でも、その場の開け閉めはできる */ }
+}
+function fxFiltersActive() { return fxUi.status !== "all" || fxUi.aiOnly === true || !!fxUi.query; }
+/** その試合に、AIの予想があるか(予想は、ページを開いたときに読み込んだ「今日のAI予想」と同じもの) */
+function fixtureHasAiPrediction(id) { try { return predsByFixtureId.has(String(id)); } catch (e) { return false; /* まだ読み込みの途中 */ } }
+/** 試合が、絞り込みの条件(状態・AIの予想あり・検索の語)に合うか(純関数。st = { status, aiOnly, query, extraIds }) */
+function fixturePassesFilters(f, st) {
+  if (!f || !st) return false;
+  if (st.status && st.status !== "all" && classifyFixtureStatus(f.status) !== st.status) return false;
+  if (st.aiOnly && !fixtureHasAiPrediction(f.id)) return false;
+  if (st.query && !(fixtureMatchesQuery(f, st.query) || (st.extraIds && st.extraIds.has(String(f.id))))) return false;
+  return true;
+}
+function setFixtureLeagueOpen(sec, open) {
+  const btn = sec.querySelector(".fx-lg-btn"), body = sec.querySelector(".fx-lg-body");
+  if (!btn || !body) return;
+  body.hidden = !open;
+  btn.setAttribute("aria-expanded", open ? "true" : "false");
+  sec.classList.toggle("is-open", !!open);
+}
+/**
+ * 「すべて開く」「すべて閉じる」を、いまの状態に合わせる。
+ *   全部が閉じている → 「すべて開く」だけ / 全部が開いている → 「すべて閉じる」だけ / 混ざっている → 両方(どちらも1回で済む)
+ */
+function syncFixtureBulkBtns() {
+  const ob = document.getElementById("fixtureOpenAllBtn"), cb = document.getElementById("fixtureCloseAllBtn");
+  if (!ob || !cb) return;
+  const secs = [...document.querySelectorAll("#realFixturesList .fx-lg")].filter((x) => !x.hidden);
+  const openN = secs.filter((x) => x.classList.contains("is-open")).length;
+  ob.hidden = secs.length === 0 || openN === secs.length;
+  cb.hidden = secs.length === 0 || openN === 0;
+}
+/**
+ * 一覧を描く(初期表示で1回)。リーグごとの箱に、その日の試合を全部入れる(箱は閉じた形)。
+ * 絞り込み・検索は applyFixtureFilters が、行と箱の「見せる/隠す」で行う(ここを呼び直さない)。
+ */
 function renderFixturesListInto(listEl, fixtures, emptyMessageHtml) {
-  const byGroup = { live: [], upcoming: [], finished: [], other: [] };
-  fixtures.forEach(f => byGroup[classifyFixtureStatus(f.status)].push(f));
-
-  const sections = [];
-  if (byGroup.live.length) {
-    sections.push(`
-      <div class="fixture-status-group">
-        <h3 class="fixture-status-heading">🔴 試合中(${byGroup.live.length}試合)</h3>
-        ${fixturesByLeagueHtml(byGroup.live)}
-      </div>`);
-  }
-  if (byGroup.upcoming.length) {
-    sections.push(`
-      <div class="fixture-status-group">
-        <h3 class="fixture-status-heading">⏰ これから(${byGroup.upcoming.length}試合)</h3>
-        ${fixturesByLeagueHtml(byGroup.upcoming)}
-      </div>`);
-  }
-  if (byGroup.other.length) {
-    sections.push(`
-      <div class="fixture-status-group">
-        <h3 class="fixture-status-heading">ℹ️ その他(延期・中止など、${byGroup.other.length}試合)</h3>
-        ${fixturesByLeagueHtml(byGroup.other)}
-      </div>`);
-  }
-  let finishedHtml = "";
-  if (byGroup.finished.length) {
-    finishedHtml = `
-      <button class="more-details-btn" id="fixturesFinishedToggleBtn" type="button">▼ 終了した試合を表示(${byGroup.finished.length}試合)</button>
-      <div id="fixturesFinishedWrap" class="fixture-status-group" style="display:none; margin-top:10px;">
-        ${fixturesByLeagueHtml(byGroup.finished)}
-      </div>`;
-  }
-  if (!sections.length && !finishedHtml) {
-    // 架空の試合をでっち上げず、正直に「無い」旨を伝えて終わる(既存の
-    // "graceful degradation"方針を踏襲)。検索で0件の場合はemptyMessageHtmlで
-    // 呼び出し側から専用の文言を渡す。
+  const list = Array.isArray(fixtures) ? fixtures : [];
+  fxView.groups = []; fxView.rows = new Map();
+  if (!list.length) {
+    // 架空の試合をでっち上げず、正直に「無い」旨を伝えて終わる(既存の "graceful degradation" 方針を踏襲)
     listEl.innerHTML = emptyMessageHtml || `<p class="value-note">本日はAPI-Footballで確認できる試合がありませんでした。</p>`;
+    applyFixtureFilters();
     return;
   }
-  listEl.innerHTML = sections.join("") + finishedHtml;
+  if (!fxUi.open) fxUi.open = fxReadOpen();
+  const groups = groupFixturesByLeague(list);
+  // サーバーが「学習しているリーグか」を渡しているときだけ、主なリーグ・そのほか に分ける(渡していない古い応答では、分けずに並べる)
+  const hasFlags = list.some((f) => f && typeof f.learned === "boolean");
+  let idx = 0;
+  const boxes = (gs) => gs.map((g) => fixtureLeagueSectionHtml(g, idx++)).join(""); // 下の線(is-last)は applyFixtureFilters が付ける
+  const parts = [];
+  if (hasFlags) {
+    const main = groups.filter((g) => g.main), others = groups.filter((g) => !g.main);
+    parts.push(`<div class="fx-grp" data-grp="main"><h3 class="fx-grp-h"><span>主なリーグ</span><small>AIが学習しているリーグ</small></h3>${main.length ? boxes(main) : `<p class="value-note fx-grp-empty">本日は、主なリーグの試合はありません。</p>`}</div>`);
+    if (others.length) parts.push(`<div class="fx-grp" data-grp="other"><h3 class="fx-grp-h"><span>そのほかのリーグ</span></h3>${boxes(others)}</div>`);
+  } else {
+    parts.push(`<div class="fx-grp" data-grp="all">${fixturesByLeagueHtml(list)}</div>`); // 分けないときは、箱をそのまま並べる(上の groups と同じ並び)
+  }
+  parts.push(`<p class="value-note fx-none" id="fixtureNoMatch" hidden>条件に合う試合がありません。</p>`);
+  listEl.innerHTML = parts.join("");
+  fxView.groups = groups;
+  listEl.querySelectorAll(".fixture-card[data-fixture-card]").forEach((el) => fxView.rows.set(String(el.dataset.fixtureCard), el));
 
   listEl.querySelectorAll(".real-fixture-analyze-btn").forEach(btn => {
     // 2026年8月・優先順位⑩: 分析結果を画面下部の別領域ではなく、
     // その試合カードの中に展開する(AIマッチ分析と同じカードUIに統一)。
     btn.addEventListener("click", () => renderFixtureAnalysisInline(btn));
   });
-  const finishedBtn = document.getElementById("fixturesFinishedToggleBtn");
-  const finishedWrap = document.getElementById("fixturesFinishedWrap");
-  if (finishedBtn && finishedWrap) {
-    finishedBtn.addEventListener("click", () => {
-      const isHidden = finishedWrap.style.display === "none";
-      finishedWrap.style.display = isHidden ? "block" : "none";
-      finishedBtn.textContent = isHidden ? "▲ 閉じる" : `▼ 終了した試合を表示(${byGroup.finished.length}試合)`;
+  listEl.querySelectorAll(".fx-lg-btn").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const sec = btn.closest(".fx-lg");
+      if (!sec) return;
+      const open = btn.getAttribute("aria-expanded") !== "true";
+      setFixtureLeagueOpen(sec, open);
+      // 絞り込み・検索をしていないときの開け閉めだけを、端末に覚える(絞り込み中は、当てはまる箱を自動で開いているだけなので、覚えない)
+      if (!fxFiltersActive()) { const k = sec.dataset.lg; fxUi.open.delete(k); if (open) fxUi.open.add(k); fxWriteOpen(); }
+      syncFixtureBulkBtns();
+    });
+  });
+  applyFixtureFilters();
+}
+/**
+ * 絞り込みの状態(fxUi)を、いま描いてある一覧に反映する。
+ *   行: 条件に合うものだけ見せる / 箱: 見せる行が無ければ隠す・数を入れ直す / 絞り込み中は当てはまる箱を開く(していないときは、覚えている開け閉め)
+ *   絞り込みのボタン: 数(ほかの条件を反映した数)と、押されているかを入れ直す
+ */
+function applyFixtureFilters() {
+  const listEl = document.getElementById("realFixturesList");
+  if (!listEl) return;
+  const all = Array.isArray(lastFixturesToday) ? lastFixturesToday : [];
+  const active = fxFiltersActive();
+  if (!fxUi.open) fxUi.open = fxReadOpen();
+  const vis = new Map();
+  let shown = 0;
+  for (const g of fxView.groups) {
+    let n = 0, live = 0;
+    for (const f of g.fixtures) {
+      const ok = fixturePassesFilters(f, fxUi);
+      const row = fxView.rows.get(String(f.id));
+      if (row) row.hidden = !ok;
+      if (ok) { n++; if (classifyFixtureStatus(f.status) === "live") live++; }
+    }
+    vis.set(g.key, { n, live });
+    shown += n;
+  }
+  listEl.querySelectorAll(".fx-lg").forEach((sec) => {
+    const v = vis.get(sec.dataset.lg) || { n: 0, live: 0 };
+    sec.hidden = v.n === 0;
+    const nEl = sec.querySelector(".fx-lg-n");
+    const nText = `${v.n}試合`;
+    if (nEl && nEl.dataset.n !== nText) { nEl.dataset.n = nText; nEl.textContent = nText; }
+    const liveEl = sec.querySelector(".fx-lg-live");
+    if (liveEl) { liveEl.hidden = v.live === 0; const b = liveEl.querySelector("b"); if (b) b.textContent = String(v.live); }
+    setFixtureLeagueOpen(sec, active ? v.n > 0 : fxUi.open.has(sec.dataset.lg));
+  });
+  listEl.querySelectorAll(".fx-grp").forEach((grp) => {
+    const secs = [...grp.querySelectorAll(".fx-lg")];
+    const lastShown = secs.filter((x) => !x.hidden).pop() || null;
+    secs.forEach((x) => x.classList.toggle("is-last", x === lastShown)); // 下の線は、見えている箱のうち、いちばん下の箱に
+    const any = !!lastShown;
+    const note = grp.querySelector(".fx-grp-empty");
+    if (note) note.hidden = active; // 「主なリーグの試合はありません」は、絞り込んでいないときだけ出す
+    grp.hidden = !any && !(note && !active);
+  });
+  // 当てはまる試合が無いとき。検索の語そのものがどの試合にも当たらないときは、検索の欄の下の文(監督名でも検索中…)で伝えるので、ここは出さない
+  const none = document.getElementById("fixtureNoMatch");
+  if (none) {
+    const queryHits = !fxUi.query || all.some((f) => fixtureMatchesQuery(f, fxUi.query) || (fxUi.extraIds && fxUi.extraIds.has(String(f.id))));
+    none.hidden = !(active && shown === 0 && queryHits);
+  }
+  syncFixtureToolsUi(shown);
+}
+/** 絞り込みのボタン・結果の行・「すべて開く」を、いまの状態に合わせる */
+function syncFixtureToolsUi(shown) {
+  const all = Array.isArray(lastFixturesToday) ? lastFixturesToday : [];
+  const chipsEl = document.getElementById("fixtureStatusChips");
+  const bar = document.getElementById("fixtureListBar");
+  const has = all.length > 0 && fxView.groups.length > 0;
+  const toolsEl = document.getElementById("fixtureTools");
+  if (toolsEl) toolsEl.hidden = !has; // 試合が無い・取得できなかったときは、探す欄ごと出さない(探すものが無い)
+  const howEl = document.getElementById("fixtureHowTo");
+  if (howEl) howEl.hidden = !has; // 「リーグの名前を押すと…」の1行も、リーグの箱があるときだけ
+  if (chipsEl) chipsEl.hidden = !has;
+  if (bar) bar.hidden = !has;
+  if (!has) return;
+  const active = fxFiltersActive();
+  if (chipsEl && chipsEl.querySelectorAll) {
+    // 数は「ほかの条件を反映した数」: 状態のボタンは、検索の語と「AIの予想あり」を反映。「AIの予想あり」は、検索の語と状態を反映
+    const counts = { all: 0, live: 0, upcoming: 0, finished: 0, other: 0 };
+    const present = { live: false, upcoming: false, finished: false, other: false };
+    let aiCount = 0;
+    const noStatus = { status: "all", aiOnly: fxUi.aiOnly, query: fxUi.query, extraIds: fxUi.extraIds };
+    const noAi = { status: fxUi.status, aiOnly: false, query: fxUi.query, extraIds: fxUi.extraIds };
+    for (const f of all) {
+      const grp = classifyFixtureStatus(f.status);
+      present[grp] = true;
+      if (fixturePassesFilters(f, noStatus)) { counts.all++; counts[grp]++; }
+      if (fixtureHasAiPrediction(f.id) && fixturePassesFilters(f, noAi)) aiCount++;
+    }
+    chipsEl.querySelectorAll("[data-fx-status]").forEach((b) => {
+      const k = b.dataset.fxStatus, on = fxUi.status === k, n = counts[k] || 0;
+      b.setAttribute("aria-pressed", on ? "true" : "false");
+      const c = b.querySelector("b"); if (c) c.textContent = String(n);
+      if (k === "other") b.hidden = !on && !present.other; // 延期・中止などの試合がある日だけ出す
+      b.disabled = !on && n === 0;
+    });
+    const ai = chipsEl.querySelector("[data-fx-ai]");
+    if (ai) {
+      ai.setAttribute("aria-pressed", fxUi.aiOnly ? "true" : "false");
+      const c = ai.querySelector("b"); if (c) c.textContent = String(aiCount);
+      ai.disabled = !fxUi.aiOnly && aiCount === 0;
+    }
+  }
+  const res = document.getElementById("fixtureFilterResult");
+  if (res) {
+    res.hidden = false;
+    const t = res.querySelector ? res.querySelector(".fx-result-t") : null;
+    const text = active ? `${all.length}試合のうち、${Number(shown) || 0}試合を表示しています。` : `${fxView.groups.length}リーグ・${all.length}試合`;
+    if (t && t.dataset.t !== text) { t.dataset.t = text; t.textContent = text; }
+    const clr = document.getElementById("fixtureFilterClearBtn");
+    if (clr) clr.hidden = !active;
+  }
+  syncFixtureBulkBtns();
+}
+/** 絞り込みの欄のボタンを、押せるようにする(ページを開いて、一覧が届いたときに1回だけ) */
+function wireFixtureTools() {
+  const chipsEl = document.getElementById("fixtureStatusChips");
+  if (chipsEl && !chipsEl.dataset.wired) {
+    chipsEl.dataset.wired = "1";
+    chipsEl.addEventListener("click", (e) => {
+      const b = e.target && e.target.closest ? e.target.closest("button") : null;
+      if (!b || b.disabled) return;
+      // 押されている状態のボタン(すべて 以外)をもう一度押すと、「すべて」に戻る
+      if (b.dataset.fxStatus) fxUi.status = (b.dataset.fxStatus !== "all" && fxUi.status === b.dataset.fxStatus) ? "all" : b.dataset.fxStatus;
+      else if (b.dataset.fxAi) fxUi.aiOnly = !fxUi.aiOnly;
+      else return;
+      applyFixtureFilters();
     });
   }
+  const inputEl = document.getElementById("fixtureSearchInput");
+  const clearBtn = document.getElementById("fixtureSearchClear");
+  if (clearBtn && !clearBtn.dataset.wired) {
+    clearBtn.dataset.wired = "1";
+    clearBtn.addEventListener("click", () => { if (inputEl) { inputEl.value = ""; applyFixtureSearch(); try { inputEl.focus(); } catch (e) { /* 古い環境 */ } } });
+  }
+  const resetBtn = document.getElementById("fixtureFilterClearBtn");
+  if (resetBtn && !resetBtn.dataset.wired) {
+    resetBtn.dataset.wired = "1";
+    resetBtn.addEventListener("click", () => { fxUi.status = "all"; fxUi.aiOnly = false; if (inputEl) inputEl.value = ""; applyFixtureSearch(); });
+  }
+  // 「すべて開く」「すべて閉じる」。絞り込み・検索をしていないときの開け閉めだけを、端末に覚える
+  const bulk = (btnId, otherId, open) => {
+    const btn = document.getElementById(btnId);
+    if (!btn || btn.dataset.wired) return;
+    btn.dataset.wired = "1";
+    btn.addEventListener("click", () => {
+      const remember = !fxFiltersActive();
+      document.querySelectorAll("#realFixturesList .fx-lg").forEach((sec) => {
+        if (sec.hidden) return;
+        setFixtureLeagueOpen(sec, open);
+        if (remember && fxUi.open) { fxUi.open.delete(sec.dataset.lg); if (open) fxUi.open.add(sec.dataset.lg); }
+      });
+      if (remember) fxWriteOpen();
+      syncFixtureBulkBtns();
+      // 押したボタンは役目を終えて消える。キーボードで操作している人が場所を見失わないよう、もう片方へ移す
+      const other = document.getElementById(otherId);
+      if (btn.hidden && other && !other.hidden) { try { other.focus({ preventScroll: true }); } catch (e) { /* 古い環境: そのまま */ } }
+    });
+  };
+  bulk("fixtureOpenAllBtn", "fixtureCloseAllBtn", true);
+  bulk("fixtureCloseAllBtn", "fixtureOpenAllBtn", false);
+}
+/**
+ * 予想カードの「📡 試合の詳しい分析を見る」から来たとき: 絞り込みをしていなければ、「AIの予想あり」で絞り込んだ形にする。
+ *   リーグの箱は最初は閉じているので、そのままだと、予想のある試合を探して箱を開けて回ることになる。
+ *   予想のある試合が1つも無い日(予想カードが「次の試合」を出している日など)・すでに絞り込んでいるときは、何も変えない。
+ */
+function fixturesShowAiPredicted() {
+  try {
+    if (fxFiltersActive()) return false;
+    const all = Array.isArray(lastFixturesToday) ? lastFixturesToday : [];
+    if (!all.some((f) => f && fixtureHasAiPrediction(f.id))) return false;
+    fxUi.aiOnly = true;
+    applyFixtureFilters();
+    return true;
+  } catch (e) { return false; /* 一覧がまだ無い: 何もしない(一覧の場所へ動くだけ) */ }
 }
 
 // 2026年8月・優先順位⑤: 検索窓の入力に応じて一覧を絞り込む。クラブ名/リーグ名/
 // 国名は取得済みデータへの即時のクライアント側フィルタ(追加の通信なし)、
 // 監督名だけはバックエンドへの問い合わせが必要なため、デバウンスした上で
 // 非同期に追加マージする(結果が古い検索語のものにならないようトークンで管理)。
+// v104.7: 一覧を作り直さず、絞り込みの状態(fxUi.query・fxUi.extraIds)を変えて applyFixtureFilters を呼ぶ。
 async function applyFixtureSearch() {
   const listEl = document.getElementById("realFixturesList");
   const hintEl = document.getElementById("fixtureSearchHint");
   const inputEl = document.getElementById("fixtureSearchInput");
+  const clearBtn = document.getElementById("fixtureSearchClear");
   if (!listEl || !inputEl) return;
   const q = inputEl.value.trim();
   const myToken = ++fixtureSearchRequestToken;
-
-  if (!q) {
-    if (hintEl) { hintEl.style.display = "none"; hintEl.textContent = ""; }
-    renderFixturesListInto(listEl, lastFixturesToday);
-    return;
-  }
+  if (clearBtn) clearBtn.hidden = !inputEl.value;
+  if (fixtureSearchDebounceTimer) clearTimeout(fixtureSearchDebounceTimer);
+  fxUi.query = q;
+  fxUi.extraIds = null;
+  if (hintEl) { hintEl.style.display = "none"; hintEl.textContent = ""; }
+  if (!q) { applyFixtureFilters(); return; }
 
   const filtered = filterFixturesByQuery(lastFixturesToday, q);
-  if (hintEl) { hintEl.style.display = "none"; hintEl.textContent = ""; }
-  renderFixturesListInto(listEl, filtered, filtered.length ? undefined : `<p class="value-note">「${escapeHtml(q)}」に一致する試合が見つかりませんでした。監督名でも検索中です…</p>`);
+  if (!filtered.length && hintEl) {
+    // 1文字だけのときは、監督名では探さない(下の決まり)。探していないのに「検索中」と書かない
+    hintEl.style.display = "block";
+    // v104.7: 「本日の試合の中に」を足した(探している範囲が、きょうの試合だけだと分かるように。試合の無いクラブを探して「壊れている」と思われないため)
+    hintEl.textContent = q.length < 2 ? `本日の試合の中に、「${q}」に当てはまる試合は見つかりませんでした。` : `本日の試合の中に、「${q}」に当てはまる試合は見つかりませんでした。監督名でも検索中です…`;
+  }
+  applyFixtureFilters();
 
-  if (fixtureSearchDebounceTimer) clearTimeout(fixtureSearchDebounceTimer);
   if (q.length < 2) return; // 1文字だけの監督名検索はノイズが多すぎるため行わない
   fixtureSearchDebounceTimer = setTimeout(async () => {
     const coaches = await fetchCoachSearch(q);
@@ -11368,22 +11850,23 @@ async function applyFixtureSearch() {
     const coachTeamNames = coaches.map(c => c.team).filter(Boolean);
     const merged = mergeCoachMatchedFixtures(lastFixturesToday, filtered, coachTeamNames);
     if (merged.length > filtered.length) {
+      const base = new Set(filtered.map((f) => String(f.id)));
+      fxUi.extraIds = new Set(merged.map((f) => String(f.id)).filter((id) => !base.has(id)));
       if (hintEl) {
         hintEl.style.display = "block";
         hintEl.textContent = `⚽ 監督「${coaches.map(c => c.name).filter(Boolean).join("・")}」の所属チームの試合も含めて表示しています。`;
       }
-      renderFixturesListInto(listEl, merged);
+      applyFixtureFilters();
     } else if (!filtered.length && hintEl) {
       hintEl.style.display = "block";
-      hintEl.textContent = `「${q}」に一致する試合・監督が見つかりませんでした。`;
+      hintEl.textContent = `本日の試合の中に、「${q}」に当てはまる試合・監督は見つかりませんでした。`;
     }
   }, 500);
 }
 
-// 2026年8月・優先順位②④⑤: 今日の試合を「試合中→これから→終了」の順で3段に
-// 整理して表示する(試合中が最も「今」見る価値が高いため先頭、終了は振り返り
-// 用途なので折りたたみ、が基本方針)。各段の中はさらにリーグ別に分ける。
-// 検索窓(クラブ名/リーグ名/国名/監督名)での絞り込みにも対応する。
+// 2026年8月・優先順位②④⑤: 今日の試合を整理して表示する。
+// v104.7 から: リーグごとの箱に分ける(箱の中は 試合中 → これから → 延期など → 終了)。
+// 検索窓(クラブ名/リーグ名/国名/監督名)と、押すだけの絞り込み(状態・AIの予想あり)に対応する。
 async function renderRealFixturesIfAvailable() {
   const cardEl = document.getElementById("realFixturesCard");
   const listEl = document.getElementById("realFixturesList");
@@ -11414,7 +11897,7 @@ async function renderRealFixturesIfAvailable() {
 
   // UI/UX統一ラウンド: 予想データ(共有・通信1回)が届き次第、一覧の各行へ
   // AI予想ストリップを差し込む(一覧描画が先に終わっていた場合の後追い)。
-  fetchTodayPredictionsShared().then(() => annotateFixtureRowsWithPredictions()).catch(() => {});
+  fetchTodayPredictionsShared().then(() => { annotateFixtureRowsWithPredictions(); applyFixtureFilters(); /* v104.7: 「AIの予想あり」の数 */ }).catch(() => {});
 
   // 利用者目線ラウンド: 「終了した試合しかない」ように見える状況の正直な説明。
   //   ・この一覧は「日本時間の今日」の試合。ヨーロッパの今夜の試合は日本時間では
@@ -11444,15 +11927,33 @@ async function renderRealFixturesIfAvailable() {
           ? `うち${unfinishedCut}試合はライブ中・これからの試合です(同時開催が多い日は表示枠を超えます)`
           : "省略したのはすべて終了済みの試合で、ライブ中・これからの試合は省略していません";
       noteParts.push(`表示は${(data.fixtures || []).length}試合まで(この日に実際にあった${Number(data.totalToday)}試合のうち${Number(data.omittedCount)}試合を省略しています。${cutNoteJa})。`);
+      // v104.7: 省略の決まりが変わった(主なリーグの試合・AIが追跡しているクラブの試合を、先に残す)。
+      //   サーバーが数(omittedPriorityCount)を渡しているときだけ書く(渡していない古いサーバーでは、分からないことを書かない)
+      const rawPriCut = data.omittedPriorityCount;
+      if (rawPriCut !== undefined && rawPriCut !== null && Number.isFinite(Number(rawPriCut))) {
+        noteParts.push(Number(rawPriCut) > 0
+          ? `主なリーグの試合・AIが追跡しているクラブの試合も、${Number(rawPriCut)}試合を省略しています。`
+          : "主なリーグの試合と、AIが追跡しているクラブの試合は、すべて表示しています。");
+      }
     }
     if (noteParts.length) { noteEl.textContent = noteParts.join(" "); noteEl.style.display = "block"; }
     else { noteEl.style.display = "none"; }
   }
 
+  wireFixtureTools(); // v104.7: 絞り込みのボタン・検索の消すボタン・すべて開く
   const searchInput = document.getElementById("fixtureSearchInput");
   if (searchInput && !searchInput.dataset.fixtureSearchWired) {
     searchInput.dataset.fixtureSearchWired = "1";
     searchInput.addEventListener("input", () => applyFixtureSearch());
+    // v104.7: Enter でキーボードを閉じる(スマホで、結果がキーボードに隠れたままにならない)。Esc で文字を消す。
+    //   日本語の変換中の Enter・Esc は、変換の操作なので何もしない
+    searchInput.addEventListener("keydown", (e) => {
+      if (!e || e.isComposing || e.keyCode === 229) return;
+      if (e.key === "Enter") { try { searchInput.blur(); } catch (err) { /* 古い環境: そのまま */ } }
+      else if (e.key === "Escape" && searchInput.value) { searchInput.value = ""; applyFixtureSearch(); }
+    });
+    // ブラウザが入力欄の中身を覚えていた(戻る・読み込み直し)ときは、その語で絞り込んだ形から始める
+    if (searchInput.value) applyFixtureSearch();
   }
 }
 
@@ -15277,6 +15778,8 @@ async function renderTodayPredictionsHero(reuseCached) {
   if (jumpBtn) {
     jumpBtn.addEventListener("click", () => {
       const c = document.getElementById("realFixturesCard");
+      // v104.7: リーグの箱は最初は閉じているので、予想のある試合で絞り込んだ形にしてから動く(絞り込み中なら、そのまま)
+      if (c && c.style.display !== "none") fixturesShowAiPredicted();
       if (c && c.style.display !== "none") { setFoldOpen(c, true); c.scrollIntoView({ behavior: "smooth" }); }
     });
   }
