@@ -338,6 +338,9 @@ const get = (p) => new Promise((resolve, reject) => {
     const fnStart = src.indexOf("async function maybeWatchLineups()");
     const fnBody = src.slice(fnStart, src.indexOf("\nconst LINEUP_WATCH_SELF_TICK_MS", fnStart));
     assert.ok(/upstashMGetJSON\(ids\.map/.test(fnBody), "maybeWatchLineups が MGET 化されていない");
+    // v103: 窓の中の記録の読み直しも MGET にまとめた(part)。1件ずつの GET は残っていない
+    assert.ok(/upstashMGetJSON\(part\.map/.test(fnBody), "窓の中の記録の読み直しが MGET 化されていない");
+    assert.ok(!/upstashGetJSON\(`learn:ownpred:/.test(fnBody), "maybeWatchLineups が、記録を1件ずつ読んでいる");
     assert.ok(/if \(storeIsDown\(\)\) return;/.test(fnBody), "maybeWatchLineups に保存先停止時の見送りが無い");
   });
 

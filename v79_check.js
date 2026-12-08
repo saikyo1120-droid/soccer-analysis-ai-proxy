@@ -114,17 +114,20 @@ const srv = require(path.join(SERVER_DIR, "server.js"));
     ck("案5: 配列以外・壊れた要素は黙って捨てる(エラーにしない)",
       s(null).length === 0 && s([{ q: "", a: "x" }, "junk", { q: "Q", a: "A" }]).length === 1, "");
     const long = s([{ q: "あ".repeat(900), a: "い".repeat(2000) }]);
-    ck("案5: 1往復あたりの上限(質問500字・回答800字)で切り詰める",
-      long[0].q.length === 500 && long[0].a.length === 800, "");
-    const many = s([1, 2, 3, 4, 5].map((i) => ({ q: `Q${i}`, a: `A${i}` })));
-    ck("案5: 直近3往復だけを使う", many.length === 3 && many[0].q === "Q3" && many[2].q === "Q5", JSON.stringify(many));
+    // v104 ⑤ で、記憶は 3往復 → 10往復、1往復あたりの上限は 質問300字・回答400字 になった(10往復でも指示文が膨らまないように)
+    ck("案5: 1往復あたりの上限(質問300字・回答400字)で切り詰める",
+      long[0].q.length === 300 && long[0].a.length === 400, JSON.stringify([long[0].q.length, long[0].a.length]));
+    const many = s(Array.from({ length: 12 }, (_, i) => ({ q: `Q${i + 1}`, a: `A${i + 1}` })));
+    ck("案5: 直近10往復だけを使う(古い往復から落とす)", many.length === 10 && many[0].q === "Q3" && many[9].q === "Q12", JSON.stringify(many.map((x) => x.q)));
+    const few = s([1, 2, 3, 4, 5].map((i) => ({ q: `Q${i}`, a: `A${i}` })));
+    ck("案5: 10往復に満たない会話は、そのまま全部使う", few.length === 5 && few[0].q === "Q1" && few[4].q === "Q5", JSON.stringify(few.map((x) => x.q)));
   }
   {
     const sv = fs.readFileSync(path.join(SERVER_DIR, "server.js"), "utf8");
     ck("案5: 直前の会話がLLMプロンプトへ渡る結線がある(文脈と事実の優先順も明記)",
       sv.includes("直前の会話(参考情報") && sv.includes("historyTurns"), "");
     const html = fs.readFileSync(path.join(ROOT, "index.html"), "utf8");
-    ck("案5: 画面が直近3往復をサーバーへ送る", html.includes("history: Array.isArray(history) ? history.slice(-3) : []"), "");
+    ck("案5: 画面が直近10往復をサーバーへ送る", html.includes("const DISCUSS_HISTORY_MAX = 10;") && html.includes("history: Array.isArray(history) ? history.slice(-DISCUSS_HISTORY_MAX) : []"), "");
     ck("案5: 続きの質問で直前の対象を引き継ぐ(代名詞判定つき)",
       html.includes("DISCUSS_FOLLOWUP_RE") && html.includes("mem.lastSubject"), "");
     ck("案5: 記憶は画面単位(hero / card:◯◯)で分ける", html.includes('"hero"') && html.includes("card:${key}"), "");

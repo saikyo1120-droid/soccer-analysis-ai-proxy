@@ -527,7 +527,12 @@ function upstashUsageSnapshot() {
     processStartedAt: upstashUsage.processStartedAt,
     lastFlushAt: upstashUsage.lastFlushAt ? new Date(upstashUsage.lastFlushAt).toISOString() : null,
     flushFailures: upstashUsage.flushFailures,
-    noteJa: !limit
+    // v103(本番実測 12/2): 再起動の直後(保存済みの今月ぶんを読み戻す前)は、再起動のあとに送った分だけの小さい数になる。
+    //   「今月は10コマンド」と読めてしまうので、読み戻す前であることを文と印(provisional)で伝える。
+    provisional: UPSTASH_ENABLED && stored === null,
+    noteJa: (UPSTASH_ENABLED && stored === null)
+      ? `保存済みの今月ぶんの合計を、まだ読み戻していません(再起動の直後、または保存先から読めなかったとき)。この数(${monthEstimate.toLocaleString("en-US")}コマンド)は、起動のあとにこのサーバーが送った分だけで、今月の合計ではありません。`
+      : !limit
       ? `今月の推定使用量 ${monthEstimate.toLocaleString("en-US")}コマンド(上限なし・従量制の設定)。`
       : level === "exceeded"
         ? `今月の推定使用量 ${monthEstimate.toLocaleString("en-US")}コマンドで、月間上限(${limit.toLocaleString("en-US")})に達しています。`
@@ -3509,7 +3514,9 @@ function buildTodayPredictionEntry(fixture, record, calibrationMap, contentModel
     market: record.odds ? {
       odds: record.odds,
       impliedPct: record.marketImplied || null,
-      edgePt: Number.isFinite(record.marketEdgePt) ? record.marketEdgePt : null,
+      // v103 ★6: 直前版に更新した予想では、朝の時点の差(朝の予想の勝敗について、朝のオッズと比べた値)は出さない
+      //   (いまカードに出している予想とは、別の時点・場合によっては別の勝敗の数字になるため)
+      edgePt: (!record.promoted && Number.isFinite(record.marketEdgePt)) ? record.marketEdgePt : null,
     } : null,
     similarPastJa: record.similarPastJa || null,
     fixtureId: fixture.id,
@@ -3549,11 +3556,24 @@ function buildTodayPredictionEntry(fixture, record, calibrationMap, contentModel
       noteJa: record.apifbBlendUsed.noteJa || null,
     } : null,
     // v57: 市場確率の出典(コンセンサス=複数社平均かどうか)を開示する
-    oddsSource: record.oddsSource || null,
+    //   v103 ★6: 直前版に更新した予想は、判定に使った直前のオッズの出典を出す
+    oddsSource: (record.promoted && record.preKick && record.preKick.oddsSource) ? record.preKick.oddsSource : (record.oddsSource || null),
     // v62: この大会をAIが学習しているか。していない大会は画面で1行だけ正直に断る。
     learnedCompetition: learnedComp.isLearnedRecord(record),
     // v98: 根拠(効いた要素・使えたデータ・欠けたデータ)。全カードで表示する
     basis: buildPredictionBasis(record),
+    // v103 ★6: キックオフ前に公式の予想を直前版へ更新した試合は、その事実と朝の予想を添える(画面の断り書き用)
+    promoted: record.promoted ? (() => {
+      const m = (record.morning && typeof record.morning === "object") ? record.morning : {};
+      const mp = oneX2ProbsOf({ finalProbs: m.finalProbs || null, homeLambda: record.homeLambda, awayLambda: record.awayLambda });
+      const mw = m.predictedWinner || null;
+      const mPct = (mp && mw) ? Math.round((mw === "home" ? mp.homeWin : mw === "away" ? mp.awayWin : mp.draw) * 100) : null;
+      return {
+        at: record.promoted.at || null,
+        changedPick: record.promoted.changedPick === true,
+        morning: { predictedWinner: mw, winnerPct: mPct, rank: (m.tier && confidenceTiersLib.RANKS.includes(m.tier.rank)) ? m.tier.rank : null },
+      };
+    })() : null,
     // v57「直前情報」: スタメン確定・直前オッズによる参考判定(朝の予想は不変)
     preKick: record.preKick ? {
       at: record.preKick.at || null,
@@ -3659,6 +3679,48 @@ async function readDailyReportModels() {
   };
 }
 
+/** v103: 日次レポートから、指定した項目だけを取り出す(?only=)。点でつないだ名前は、その中の項目(無ければ null) */
+function pickDailyReportParts(full, keys) {
+  const parts = {};
+  for (const k of keys) {
+    let cur = full;
+    for (const seg of k.split(".")) {
+      if (cur === null || cur === undefined || typeof cur !== "object" || !Object.prototype.hasOwnProperty.call(cur, seg)) { cur = null; break; }
+      cur = cur[seg];
+    }
+    parts[k] = cur === undefined ? null : cur;
+  }
+  return {
+    ok: !!(full && full.ok), generatedAt: (full && full.generatedAt) || null, date: (full && full.date) || null,
+    isToday: full ? full.isToday === true : null, degraded: full ? full.degraded === true : null,
+    only: keys, parts,
+  };
+}
+
+/**
+ * 「今日のベスト予想」を選ぶ(純関数)。まだ始まっていない試合のうち、(補正後があれば補正後の)勝率が最も高い1試合。
+ *   v103: 行われない状態の試合(延期 PST・中止 CANC・放棄 ABD・裁定勝ち AWD・不戦勝 WO)は候補にしない
+ *   (これまでは「終了」「試合中」だけを外していたため、延期になった試合がベスト予想に出うる作りだった)。
+ */
+function selectBestPickForToday(predictions) {
+  let bestPick = null;
+  for (const p of (Array.isArray(predictions) ? predictions : [])) {
+    if (!p || p.resolved || FINISHED_STATUSES.has(p.status) || LIVE_STATUSES.has(p.status) || UNRESOLVABLE_STATUSES.has(p.status)) continue;
+    const conf = p.calibrated ? p.calibrated.calibratedPct
+      : (p.probs ? (p.predictedWinner === "home" ? p.probs.homeWinPct : p.predictedWinner === "away" ? p.probs.awayWinPct : p.probs.drawPct) : null);
+    if (conf === null || conf === undefined || !Number.isFinite(Number(conf))) continue;
+    if (!bestPick || conf > bestPick.confidencePct) {
+      bestPick = {
+        fixtureId: p.fixtureId,
+        confidencePct: conf,
+        calibrated: !!p.calibrated,
+        reasonJa: `本日のAI予想の中で${p.calibrated ? "補正後の" : ""}勝率が最も高い試合です(${conf}%${p.topFactorJa ? `・最重要要素: ${p.topFactorJa}` : ""})。`,
+      };
+    }
+  }
+  return bestPick;
+}
+
 async function handlePredictionsToday() {
   const cacheKey = `predictions-today:${appDateKey()}`;
   const cached = cacheGet(cacheKey);
@@ -3750,21 +3812,7 @@ async function handlePredictionsToday() {
   // ---- 精度証明ラウンド③: 今日のベスト予想 ----
   // まだ始まっていない試合のうち、(補正後があれば補正後の)勝率が最も高い1試合。
   // 機械的な選定であり、選定基準もそのまま開示する。該当が無ければ出さない。
-  let bestPick = null;
-  for (const p of predictions) {
-    if (p.resolved || FINISHED_STATUSES.has(p.status) || LIVE_STATUSES.has(p.status)) continue;
-    const conf = p.calibrated ? p.calibrated.calibratedPct
-      : (p.probs ? (p.predictedWinner === "home" ? p.probs.homeWinPct : p.predictedWinner === "away" ? p.probs.awayWinPct : p.probs.drawPct) : null);
-    if (conf === null) continue;
-    if (!bestPick || conf > bestPick.confidencePct) {
-      bestPick = {
-        fixtureId: p.fixtureId,
-        confidencePct: conf,
-        calibrated: !!p.calibrated,
-        reasonJa: `本日のAI予想の中で${p.calibrated ? "補正後の" : ""}勝率が最も高い試合です(${conf}%${p.topFactorJa ? `・最重要要素: ${p.topFactorJa}` : ""})。`,
-      };
-    }
-  }
+  const bestPick = selectBestPickForToday(predictions);
   const payload = {
     found: true,
     date: fx.date,
@@ -3819,7 +3867,7 @@ async function handleBackupExport() {
   const base = new Date(`${todayKey}T00:00:00Z`).getTime();
   const days = [];
   for (let i = 0; i < 30; i++) days.push(new Date(base - i * 86400000).toISOString().slice(0, 10));
-  const scalarKeys = ["learn:weights", "learn:apiplan", "learn:calibration:map", "kb:similar:clubs", "knowledge:usage", "learn:growthlog:latest", "learn:intel:report:latest", "learn:agenda:latest", "learn:calibration:model"];
+  const scalarKeys = ["learn:weights", "learn:apiplan", "learn:calibration:map", "kb:similar:clubs", "knowledge:usage", "learn:growthlog:latest", "learn:intel:report:latest", "learn:agenda:latest", "learn:calibration:model", "learn:weights:challenger", "learn:prekick:gate"];
   const perDayPrefixes = ["learn:accuracy:", "learn:metrics:", "learn:roi:", "learn:intel:"];
   const dayKeys = [];
   for (const prefix of perDayPrefixes) for (const d of days) dayKeys.push(`${prefix}${d}`);
@@ -3870,6 +3918,7 @@ async function handleBackupExport() {
         weightsHistory: Array.isArray(weightsHistoryRaw) ? weightsHistoryRaw.map((s) => { try { return typeof s === "string" ? JSON.parse(s) : s; } catch (e) { return null; } }).filter(Boolean) : null,
         apiplan: byKey["learn:apiplan"], calibration: byKey["learn:calibration:map"],
         calibrationModel: byKey["learn:calibration:model"], // v101 ★4
+        challengerWeights: byKey["learn:weights:challenger"], preKickGate: byKey["learn:prekick:gate"], // v103(まだ無ければ null)
         similarClubs: byKey["kb:similar:clubs"], knowledgeUsage: byKey["knowledge:usage"],
         growthLogLatest: byKey["learn:growthlog:latest"], intelReportLatest: byKey["learn:intel:report:latest"], agendaLatest: byKey["learn:agenda:latest"],
         accuracyByDay: perDay("learn:accuracy:"), metricsByDay: perDay("learn:metrics:"), roiByDay: perDay("learn:roi:"), intelByDay: perDay("learn:intel:"),
@@ -4701,6 +4750,29 @@ const AUTO_SWEEP_STALE_MS = Number(process.env.AUTO_SWEEP_STALE_MS) || 60 * 60 *
 //   (maybeWatchLineups自体に3分スロットルがあるため、リクエスト起動と重複しても安全)
 let lineupWatchLastTickMs = 0;
 const lineupKickoffCache = { at: 0, byId: new Map() };
+const LINEUP_WATCH_MGET_CHUNK = 60; // v103: 窓の中の記録を、1回の MGET で読む数(一覧の読み直しの1回ぶんと同じ大きさ)
+// ---- v103 ★6「直前版の昇格」 ----
+//   毎晩の学習が決めた関門(learn:prekick:gate)が開いているときだけ、直前版(確定スタメン+直前オッズで計算し直した予想)を
+//   公式の予想にする。差し替えは必ずキックオフ前(観測の窓は開始70〜10分前)。対決のピックが1件でも入っている試合は変えない。
+//   関門と、差し替えに使う保存済みのモデル(較正・自信ランク・試合内容)は、窓の中に試合がある回に30分に1回だけ読む(MGET 1回)。
+//   関門が閉じている間は、従来とまったく同じ動き(朝の予想のまま)。PREKICK_PROMOTION=0 で止められる。
+const PREKICK_MODELS_TTL_MS = 30 * 60 * 1000;
+const preKickPromotionCache = { at: 0, gate: null, models: null };
+const preKickPromotionStats = { promoted: 0, skippedDuelPicks: 0, skippedOther: 0, lastPromotedAt: null, lastError: null };
+async function readPreKickPromotionState(nowMs) {
+  if (preKickPromotionCache.at && nowMs - preKickPromotionCache.at < PREKICK_MODELS_TTL_MS) return preKickPromotionCache;
+  // 読めなかった回は「閉じている」として扱う(朝の予想のまま=安全な側)。次の回にもう一度読む
+  try {
+    const v = await upstashMGetJSONStrict([lineupWatchLib.GATE_KEY, probCalibrationLib.MODEL_KEY, "learn:calibration:map", confidenceTiersLib.MODEL_KEY, matchContentLib.MODEL_KEY]);
+    preKickPromotionCache.gate = v[0] || null;
+    preKickPromotionCache.models = { calibrationModel: v[1] || null, calibrationMap: v[2] || null, tierModel: v[3] || null, contentModel: v[4] || null };
+    preKickPromotionCache.at = nowMs;
+  } catch (e) {
+    preKickPromotionCache.gate = null; preKickPromotionCache.models = null; preKickPromotionCache.at = 0;
+    preKickPromotionStats.lastError = `state_read_failed:${String((e && e.message) || e).slice(0, 80)}`;
+  }
+  return preKickPromotionCache;
+}
 async function maybeWatchLineups() {
   try {
     if (process.env.LINEUP_WATCH === "0" || !UPSTASH_ENABLED || !API_KEY) return;
@@ -4726,7 +4798,14 @@ async function maybeWatchLineups() {
     // 多重実行の防止(3分ロック)。取れなければ他が実行中
     const lock = await upstashCmd(["SET", "learn:lineupwatch:tick", "1", "NX", "EX", "170"]).catch(() => null);
     if (lock !== "OK") return;
-    const fresh = await Promise.all(inWindow.map(([id]) => upstashGetJSON(`learn:ownpred:${id}`).catch(() => null)));
+    // v103(同梱): 窓の中の試合の記録は、MGET でまとめて読み直す(これまでは1件ずつ GET = 3分ごとに、窓の中の試合の数だけコマンドを使っていた)。
+    //   読む記録・順番は同じ。MGET が使えない保存先では、upstashMGetJSON が1件ずつの読み出しに落とす。読めなかった記録は、この回は見送る。
+    const fresh = [];
+    for (let i = 0; i < inWindow.length; i += LINEUP_WATCH_MGET_CHUNK) {
+      const part = inWindow.slice(i, i + LINEUP_WATCH_MGET_CHUNK);
+      const { values } = await upstashMGetJSON(part.map(([id]) => `learn:ownpred:${id}`)).catch(() => ({ values: [] }));
+      for (const v of (values || [])) fresh.push(v || null);
+    }
     const candidates = lineupWatchLib.findCandidates(fresh.filter(Boolean), nowMs);
     if (!candidates.length) return;
     const consensusCache = new Map(); // leagueId -> events | null
@@ -4763,10 +4842,36 @@ async function maybeWatchLineups() {
           } catch (e) { /* オッズ無しでも(スタメンが取れていれば)記録する */ }
         }
         const preKick = lineupWatchLib.buildPreKick({ record: rec, lineups, freshImplied, oddsSource, nowMs });
-        const updated = { ...rec, preKickTries: (rec.preKickTries || 0) + 1, ...(preKick ? { preKick } : {}) };
+        let updated = { ...rec, preKickTries: (rec.preKickTries || 0) + 1, ...(preKick ? { preKick } : {}) };
+        // ---- v103 ★6: 関門が開いているときだけ、公式の予想を直前版に差し替える ----
+        let promotedNow = false;
+        if (preKick && preKick.blended && process.env.PREKICK_PROMOTION !== "0") {
+          try {
+            const pstate = await readPreKickPromotionState(nowMs);
+            if (pstate.gate && pstate.gate.on === true && pstate.models) {
+              // 対決のピックが1件でも入っている試合は変えない(件数を読めなかったときも変えない)
+              const pickCount = await upstashCmd(["HLEN", `${duelLb.PICKS_KEY_PREFIX}${rec.fixtureId}`]);
+              if (pickCount === 0 || pickCount === "0") {
+                const promoted = lineupWatchLib.applyPromotion(updated, { nowMs: Date.now(), ...pstate.models });
+                if (promoted) {
+                  updated = promoted; promotedNow = true;
+                  preKickPromotionStats.promoted++; preKickPromotionStats.lastPromotedAt = new Date().toISOString();
+                } else { preKickPromotionStats.skippedOther++; }
+              } else {
+                preKickPromotionStats.skippedDuelPicks++;
+                updated = { ...updated, preKick: { ...updated.preKick, promotionSkipped: "duel_picks" } };
+              }
+            }
+          } catch (e) {
+            preKickPromotionStats.skippedOther++;
+            preKickPromotionStats.lastError = `promotion_failed:${String((e && e.message) || e).slice(0, 80)}`;
+            console.log(`[lineupwatch] promotion skipped fixture=${rec.fixtureId}: ${String((e && e.message) || e).slice(0, 80)}`);
+          }
+        }
         await upstashSetJSON(`learn:ownpred:${rec.fixtureId}`, updated);
         if (preKick) updatedAny = true;
-        console.log(`[lineupwatch] fixture=${rec.fixtureId} confirmed=${preKick ? preKick.confirmed : false} market=${freshImplied ? (oddsSource && oddsSource.kind) : "none"}`);
+        if (promotedNow) cacheSet(`duel:res:${rec.fixtureId}`, undefined, 1); // 対決の照合の控えも作り直す
+        console.log(`[lineupwatch] fixture=${rec.fixtureId} confirmed=${preKick ? preKick.confirmed : false} market=${freshImplied ? (oddsSource && oddsSource.kind) : "none"}${promotedNow ? " promoted=true" : ""}`);
       } catch (e) {
         console.log(`[lineupwatch] failed fixture=${rec && rec.fixtureId}: ${String((e && e.message) || e).slice(0, 80)}`);
       }
@@ -4999,6 +5104,7 @@ async function maybeSelfHealDailyLearning() {
     }
     if (!lock.acquired) return;
     dailyLearningRunning = true;
+    noteRunDailyCall("self-heal", "started", { reason });
     console.log("[self-heal daily-learning] starting", JSON.stringify({
       reason, reasonJa: reason === "stalled" ? "前回の学習が途中で止まっていたため拾い直します" : "最後の学習から時間が経っているため実行します",
       lastRanAt: latest && latest.ranAt ? latest.ranAt : null,
@@ -5034,6 +5140,48 @@ async function maybeSelfHealDailyLearning() {
 //   記録の日付(date)と実行時刻(ranAt / at)の両方が今日を指すときだけ「今日完走」とみなす
 //   (日付だけ今日で時刻が2日前のような食い違った記録は信用しない。古い記録は自己修復の
 //    「古い(26時間)」判定に任せる)。
+// ---- v103(同梱): 毎日の学習の「呼び出しの記録」 ----
+//   本番実測(12/2): 予定の実行(GitHub Actions・04:17 と 08:43 JST)で学習が始まらず、前回の開始から26時間たった 15:02 JST に
+//   自己修復が動かした。サーバーは「始まらなかった呼び出し」をどこにも残していなかったため、GitHub 側が呼ばなかったのか、
+//   呼ばれたのにサーバーが断った(完走済み・実行中・保存先を確認できない)のかを、あとから区別できなかった。
+//   学習を始める入口(予定の実行と手動 = endpoint / 自己修復 = self-heal / 自動点検からの起動し直し = auto-qa-repair)が
+//   呼ばれるたびに「時刻・入口・結果」を1行だけ残す(直近30件・保存先のコマンドは1回あたり2つ)。秘密の値・IP は残さない。
+//   鍵が合わない呼び出し・回数の上限で断った呼び出しは、数だけ数えて保存先には書かない(外からの連打で保存先を使わせないため)。
+const RUN_CALLS_KEY = "learn:runcalls";
+const RUN_CALLS_KEEP = 30;
+const runCallsRecent = []; // このサーバーが起動してから受けた分(新しい順)。保存先を読めないときの予備
+const runCallsStats = { noted: 0, unauthorized: 0, lastUnauthorizedAt: null, forceLimited: 0, persistFailed: 0, lastPersistError: null };
+function noteRunDailyCall(via, outcome, extra, persist) {
+  const entry = { at: new Date().toISOString(), date: appDateKey(), via: String(via), outcome: String(outcome), ...(extra || {}) };
+  runCallsRecent.unshift(entry);
+  if (runCallsRecent.length > RUN_CALLS_KEEP) runCallsRecent.length = RUN_CALLS_KEEP;
+  runCallsStats.noted++;
+  if (persist === false || !UPSTASH_ENABLED) return entry;
+  // 学習の開始や応答を待たせない(待たずに書く)。書けなかった回は数えておく(日次レポートの sinceBoot に出る)
+  Promise.resolve()
+    .then(() => upstashCmd(["LPUSH", RUN_CALLS_KEY, JSON.stringify(entry)]))
+    .then(() => upstashCmd(["LTRIM", RUN_CALLS_KEY, "0", String(RUN_CALLS_KEEP - 1)]))
+    .catch((e) => { runCallsStats.persistFailed++; runCallsStats.lastPersistError = String((e && e.message) || e).slice(0, 120); });
+  return entry;
+}
+/** 呼び出しの記録を読む(新しい順)。保存先を読めなかったときは、このサーバーが起動してから受けた分だけを返す(その旨を添える) */
+async function readRunDailyCalls() {
+  const noteJa = "毎日の学習を始める入口が呼ばれた時刻と結果の記録です(新しい順・直近30件)。via は入口(endpoint=予定の実行と手動 / self-heal=自己修復 / auto-qa-repair=自動点検からの起動し直し)、outcome は結果(started=学習を開始 / already_completed=本日は完走済みのため何もしない / already_running=実行中のため何もしない / store_unavailable=保存先を確認できないため開始しない)です。予定の時刻のあとに行が無い日は、呼び出しがサーバーに届いていません。";
+  const sinceBoot = { ...runCallsStats };
+  if (!UPSTASH_ENABLED) return { available: false, source: "process", items: runCallsRecent.slice(), sinceBoot, noteJa, reasonJa: "保存先が未設定のため、このサーバーが起動してから受けた分だけを表示しています。" };
+  try {
+    const raw = (await upstashCmd(["LRANGE", RUN_CALLS_KEY, "0", String(RUN_CALLS_KEEP - 1)])) || [];
+    const items = [];
+    let broken = 0;
+    for (const x of raw) {
+      try { const v = typeof x === "object" ? x : JSON.parse(x); if (v && typeof v === "object") items.push(v); else broken++; }
+      catch (e) { broken++; }
+    }
+    return { available: true, source: "store", items, ...(broken ? { brokenItems: broken } : {}), sinceBoot, noteJa };
+  } catch (e) {
+    return { available: false, readFailed: true, source: "process", items: runCallsRecent.slice(), sinceBoot, noteJa, reasonJa: "保存先から呼び出しの記録を読み出せなかったため、このサーバーが起動してから受けた分だけを表示しています(記録が無いという意味ではありません)。" };
+  }
+}
 function recordIsToday(rec, timeField) {
   if (!rec || rec.date !== appDateKey()) return false;
   const ts = rec[timeField];
@@ -5103,6 +5251,9 @@ async function runDailyLearningThenQA(deps, opts) {
   //   学習記録は1日1回しか変わらないのでキャッシュは長くてよいが、変わった瞬間だけは
   //   次のアクセスで新しい記録を見せる(「学習したのに画面が古い」を作らない)。
   for (const k of Array.from(cache.keys())) if (k.startsWith("learn:")) cache.delete(k);
+  // v103 ★6: 直前版の関門と、差し替えに使うモデル(較正・自信ランク・試合内容)は学習で変わる。30分の控えを捨てて、次の観測で読み直す
+  //   (関門が閉じた直後に、古い控えのまま公式の予想を更新しないため)
+  preKickPromotionCache.at = 0; preKickPromotionCache.gate = null; preKickPromotionCache.models = null;
   // v98: 学習で動的クラブ・teamId対応表が変わるので、試合カード用の照合表も次回に作り直す
   try { teamKnowledge.invalidate(); } catch (e) { /* noop */ }
   try {
@@ -5152,6 +5303,7 @@ async function triggerDailyLearningForRepair() {
     }
   }
   dailyLearningRunning = true;
+  noteRunDailyCall("auto-qa-repair", "started", null);
   runInBackgroundCtx(() => runDailyLearningThenQA(learningDeps)
     .then((r) => console.log("[autoQA repair daily-learning] done", JSON.stringify({ ok: r && r.ok })))
     .catch((e) => console.error("[autoQA repair daily-learning failed]", e && e.message))
@@ -9705,6 +9857,8 @@ async function handleHttpRequest(req, res) {
               found: true,
               resolved: rec.resolved === true,
               aiPick: rec.predictedWinner || null,
+              // v103 ★6: 公式の予想を直前版に更新した試合の、朝の予想(端末に「ピックした時点の AI の予想」が残っていない古い対決の照合用)
+              aiPickMorning: (rec.morning && rec.morning.predictedWinner) || null,
               actualWinner: rec.resolved === true ? (rec.actualWinner || null) : null,
               actualScore: (rec.resolved === true && rec.actualScore && Number.isFinite(Number(rec.actualScore.home)))
                 ? `${rec.actualScore.home}-${rec.actualScore.away}` : null,
@@ -10363,10 +10517,12 @@ async function handleHttpRequest(req, res) {
         const stored = await duelLb.storePick({ upstashCmd }, {
           playerId: b.playerId, nickname: b.nickname, fixtureId: b.fixtureId,
           pick: b.pick, nowMs: Date.now(),
+          aiPick: duelRecord ? duelRecord.predictedWinner : null, // v103 ★6: ピックした時点の AI の公式の予想(採点はこれと比べる)
         });
         res.writeHead(200, { "Content-Type": "application/json; charset=utf-8" });
         res.end(JSON.stringify(stored.ok
-          ? { ok: true, registered: true, noteJa: stored.closesAtNote }
+          // v103 ★6: サーバーが残した「選んだ時点の AI の公式の予想」も返す(端末の対戦成績が、ランキングの採点と同じ相手で数えられるように)
+          ? { ok: true, registered: true, noteJa: stored.closesAtNote, ...(stored.aiPick ? { aiPick: stored.aiPick } : {}) }
           : { ok: false, reason: stored.reason, messageJa: stored.messageJa }));
         return;
       }
@@ -10617,6 +10773,7 @@ async function handleHttpRequest(req, res) {
         // 完了を待ちたい場合は ?sync=1 を付けると従来通り同期的に完了を待つ。
         const requiredSecret = process.env.AUTO_COLLECT_SECRET || "";
         if (requiredSecret && parsed.searchParams.get("key") !== requiredSecret) {
+          runCallsStats.unauthorized++; runCallsStats.lastUnauthorizedAt = new Date().toISOString(); // v103: 数だけ数える(保存先には書かない)
           res.writeHead(403, { "Content-Type": "application/json; charset=utf-8" });
           res.end(JSON.stringify({ ok: false, error: "invalid or missing key" }));
           return;
@@ -10648,6 +10805,7 @@ async function handleHttpRequest(req, res) {
         // シークレットを設定していない場合、?force=1 は1日あたりの回数を制限する
         // (デバッグ用の逃げ道は残しつつ、無制限の連続起動は防ぐ)。
         if (forceRequested && !requiredSecret && !(await consumeUnprotectedForceRun())) {
+          runCallsStats.forceLimited++; // v103: 数だけ数える(保存先には書かない)
           res.writeHead(429, { "Content-Type": "application/json; charset=utf-8" });
           res.end(JSON.stringify({
             ok: false, error: "force run limit reached",
@@ -10661,6 +10819,7 @@ async function handleHttpRequest(req, res) {
         if (!forceRequested) {
           const done = await dailyLearningCompletedToday();
           if (done.completed) {
+            noteRunDailyCall("endpoint", "already_completed", { completedAt: done.completedAt || null });
             res.writeHead(200, { "Content-Type": "application/json; charset=utf-8" });
             res.end(JSON.stringify(alreadyCompletedTodayResponse(done)));
             return;
@@ -10672,6 +10831,7 @@ async function handleHttpRequest(req, res) {
         if (!runLockOk.acquired && runLockOk.storeUnavailable) {
           // v94: 保存先が確認できない=保存できない学習は始めない(正直に503で返す)。
           //   GitHub Actions 側は失敗として記録され、翌日の定期実行で自然に再試行される。
+          noteRunDailyCall("endpoint", "store_unavailable", null, false); // 保存先を確認できないので、このサーバーの中にだけ残す
           res.writeHead(503, { "Content-Type": "application/json; charset=utf-8" });
           res.end(JSON.stringify({
             ok: false, started: false, reason: "STORE_UNAVAILABLE",
@@ -10681,6 +10841,7 @@ async function handleHttpRequest(req, res) {
           return;
         }
         if (!runLockOk.acquired) {
+          noteRunDailyCall("endpoint", "already_running", { by: "run_lock" });
           res.writeHead(200, { "Content-Type": "application/json; charset=utf-8" });
           res.end(JSON.stringify({
             ok: true, started: false, alreadyRunning: true, reason: "RUN_LOCK_HELD",
@@ -10692,12 +10853,14 @@ async function handleHttpRequest(req, res) {
         // 書かれていたため、sync指定だけでプロセス内の二重起動防止も
         // すり抜けられた。どちらの経路でも必ずフラグを確認・設定する。
         if (dailyLearningRunning) {
+          noteRunDailyCall("endpoint", "already_running", { by: "process_flag" });
           res.writeHead(200, { "Content-Type": "application/json; charset=utf-8" });
           res.end(JSON.stringify({ ok: true, alreadyRunning: true, message: "学習ジョブは既に実行中です(二重起動を防ぐためスキップしました)。数分後に/api/growth-logで結果を確認してください。" }));
           return;
         }
         if (parsed.searchParams.get("sync") === "1") {
           dailyLearningRunning = true;
+          noteRunDailyCall("endpoint", "started", { sync: true, ...(forceRequested ? { force: true } : {}) });
           try {
             const result = await runDailyLearningThenQA(learningDeps, { force: forceRequested });
             res.writeHead(200, { "Content-Type": "application/json; charset=utf-8" });
@@ -10713,6 +10876,7 @@ async function handleHttpRequest(req, res) {
           return;
         }
         dailyLearningRunning = true;
+        noteRunDailyCall("endpoint", "started", forceRequested ? { force: true } : null);
         res.writeHead(200, { "Content-Type": "application/json; charset=utf-8" });
         res.end(JSON.stringify({ ok: true, started: true, message: "学習ジョブをバックグラウンドで開始しました。数分後に/api/growth-logで結果を確認してください。" }));
         runDailyLearningThenQA(learningDeps, { force: forceRequested })
@@ -11318,10 +11482,16 @@ async function handleHttpRequest(req, res) {
         //   予測件数・答え合わせ件数 / 前日より精度が何%改善したか /
         //   学習で予測がどう変わったか / 特徴量の有効性 / 次に学ぶテーマ。
         // すべて実測の保存値から組み立てる(このエンドポイントは何も推測しない)。
+        // v103: ?only=項目名(カンマ区切り・「accuracy.last30Days」のように点で中の項目も指定できる)で、その項目だけを返す。
+        //   全文は5万字を超え、外部の確認ツールでは後ろの項目(精度の30日ぶんなど)まで読めないため。中身は全文と同じもの(同じ控え)から取り出す。
+        const drOnly = String(parsed.searchParams.get("only") || "").split(",").map((x) => x.trim()).filter((x) => /^[A-Za-z0-9_]{1,40}(\.[A-Za-z0-9_]{1,40}){0,5}$/.test(x)).slice(0, 12);
+        const drSend = (full) => {
+          res.writeHead(200, { "Content-Type": "application/json; charset=utf-8" });
+          res.end(JSON.stringify(drOnly.length ? pickDailyReportParts(full, drOnly) : full));
+        };
         const drCached = cacheGet("learn:daily-report");
         if (drCached) {
-          res.writeHead(200, { "Content-Type": "application/json; charset=utf-8" });
-          res.end(JSON.stringify(drCached));
+          drSend(drCached);
           return;
         }
         const todayKey = appDateKey();
@@ -11335,7 +11505,7 @@ async function handleHttpRequest(req, res) {
             return raw === null || raw === undefined ? null : JSON.parse(raw);
           } catch (e) { latestReadFailed = String((e && e.message) || e).slice(0, 160); return null; }
         };
-        const [growthRaw, accuracyTrend, agenda, intelReport, answerability, selfImproveHistory, coverage, weightsImpact, weightsNowRaw, tuningHistory, reportModels] = await Promise.all([
+        const [growthRaw, accuracyTrend, agenda, intelReport, answerability, selfImproveHistory, coverage, weightsImpact, weightsNowRaw, tuningHistory, reportModels, runCalls] = await Promise.all([
           readLatestStrict(),
           getAccuracyTrend(learningDeps, todayKey).catch(() => ({ available: false })),
           loadLatestAgenda(learningDeps).catch(() => null),
@@ -11381,6 +11551,8 @@ async function handleHttpRequest(req, res) {
             calibrationModel: null, contentModel: null, tierModel: null, readFailed: true,
             grounding: { available: false, readFailed: true, reasonJa: `集計を読み出せませんでした(${String((e && e.message) || e).slice(0, 120)})。記録が無いという意味ではありません。` },
           })),
+          // v103(同梱): 毎日の学習の入口が呼ばれた記録(LRANGE 1回)。読めなくても日次レポートは返す
+          readRunDailyCalls(),
         ]);
         const calibrationModelRaw = reportModels.calibrationModel;
         const contentModelRaw = reportModels.contentModel;
@@ -11477,6 +11649,14 @@ async function handleHttpRequest(req, res) {
           marketBlendFit: g.marketBlendFit || null,
           apifbBlendFit: g.apifbBlendFit || null,
           lineupWatch: g.lineupWatch || null,
+          // ---- v103 D: 挑戦者モデル(状態・同じ試合での比較・交代の判定・今夜の学習・交代の履歴) ----
+          //   duel30 / duel7 = いまの挑戦者の系統が出した予想だけの、直近30日/7日の比較(交代の判定に使う数字)。
+          //   期間内の全部の試合の合算は accuracy.last30Days.markets.oneX2.duel にある。
+          challenger: g.challenger || null,
+          // ---- v103 ★6: 直前版の差し替えの関門(毎晩の判定と理由)と、このサーバーが起動してから差し替えた件数 ----
+          preKickPromotion: g.preKickPromotion ? { ...g.preKickPromotion, sinceBoot: { ...preKickPromotionStats } } : { gate: null, sinceBoot: { ...preKickPromotionStats } },
+          // ---- v103(同梱): 毎日の学習を始める入口が呼ばれた時刻と結果(予定の実行が始まらなかった日の原因を、あとから確かめるため) ----
+          runCalls,
           clubElo: g.clubElo || null,
           // ---- v104 J: 試合内容の予測(表示元の切り替え関門・較正・直近7日/30日の精度) ----
           //   model=いま予想に使われている設定(前夜までの学習結果)、today=最新の学習での経過、
@@ -11651,8 +11831,7 @@ async function handleHttpRequest(req, res) {
         };
         // v94: 劣化した結果(読めなかった)は60秒だけ、通常は5分キャッシュ
         cacheSet("learn:daily-report", body, drDegraded ? 60 * 1000 : 5 * 60 * 1000);
-        res.writeHead(200, { "Content-Type": "application/json; charset=utf-8" });
-        res.end(JSON.stringify(body));
+        drSend(body);
         return;
       }
       if (pathname === "/api/learning/health") {
@@ -11984,6 +12163,10 @@ module.exports = {
   // v104.6: クラブの印(クラブチームのアイコン)の検証用(本番では誰も呼ばない)
   __v1046ForTest: { teamLogoOf, teamIdOrNull, TEAM_LOGO_RE, buildClubIdByName, loadClubIdByName, CLUB_ID_LOOKUP_WAIT_MS },
   // v104.7: 試合の一覧(リーグごとの表示・主な試合を先に残す)の検証用(本番では誰も呼ばない)
+  // v103: テストから確かめるための内部の部品
+  __v103ForTest: { noteRunDailyCall, readRunDailyCalls, runCallsRecent, runCallsStats, RUN_CALLS_KEY, RUN_CALLS_KEEP, pickDailyReportParts, readPreKickPromotionState, preKickPromotionCache, preKickPromotionStats, upstashUsageSnapshot, buildTodayPredictionEntry, selectBestPickForToday,
+    // 直前の観測の時計を巻き戻す(テスト用): tick = 3分の間隔 / scan = 30分ごとの一覧の読み直し
+    lineupWatchRewind: (o) => { const x = o || {}; if (x.tick) lineupWatchLastTickMs = 0; if (x.scan) lineupKickoffCache.at = 0; return { ids: [...lineupKickoffCache.byId.keys()] }; } },
   __v1047ForTest: { fixturesTodayCacheKey, fixturesTodayInFlight, buildFixtureLeagueInfo, loadTrackedTeamCheck, clubJaNameLookup, clubIdByNameState, FIXTURES_DISPLAY_CAP, FIXTURES_PRIORITY_CAP, FIXTURES_MIN_OTHERS, FIXTURE_LEAGUE_DISPLAY_HEAD },
   // v104: 会話の改良と試合内容の予測の検証用(本番では誰も呼ばない)
   __v104ForTest: {
@@ -12019,6 +12202,10 @@ module.exports = {
       storeHealth.consecutiveErrors = 0; storeHealth.totalErrors = 0; storeHealth.lastErrorAt = 0; storeHealth.lastErrorMessage = null;
       storeHealth.lastOkAt = 0; storeHealth.quotaExceeded = false; storeHealth.quotaExceededAt = 0; storeHealth.downSince = 0;
       learnSweepLastCheckedAt = 0; lineupWatchLastTickMs = 0; lineupKickoffCache.at = 0; lineupKickoffCache.byId = new Map();
+      // v103 ★6: 差し替えの関門の控えと、起動からの件数も戻す
+      preKickPromotionCache.at = 0; preKickPromotionCache.gate = null; preKickPromotionCache.models = null;
+      runCallsRecent.length = 0; Object.assign(runCallsStats, { noted: 0, unauthorized: 0, lastUnauthorizedAt: null, forceLimited: 0, persistFailed: 0, lastPersistError: null });
+      Object.assign(preKickPromotionStats, { promoted: 0, skippedDuelPicks: 0, skippedOther: 0, lastPromotedAt: null, lastError: null });
       selfHealSkippedForStore = { count: 0, lastAt: 0, lastReason: null };
       upstashUsage.lastFlushAt = 0; upstashUsage.unflushed = 0; upstashUsage.storedMonthTotal = null; upstashUsage.flushFailures = 0;
       upstashUsageBootLoaded = false;

@@ -547,7 +547,10 @@ const t = async (name, fn) => { try { await fn(); pass++; console.log("  ✓ " +
       rows: ROWS.map((r) => ({ ...r })), base: W0, runAt: RUN, corpusGate: gate, ratingOpts: { xgAlpha: 0, xi: undefined, perLeagueHomeAdv: false },
       guardRecords: [], chooseDrawBand: () => ({ chosen: DRAW, detail: { chosen: DRAW, default: DRAW } }), drawBandDefault: DRAW, onStep: () => {},
     });
-    assert.deepStrictEqual(Object.keys(step).sort(), ["candidateFormDetail", "candidateWeights", "corpusCv", "cvLeagueTableJa", "decision", "drawBandChosen", "drawBandDetail", "gradFit", "newEval", "oldEval", "ownGuard"]);
+    // v103: drawStep(リーグ群別の引き分けの調整の結果)と ungated(挑戦者モデルに渡す、関門に関わらない重み)が増えた。どちらも小さな値だけ
+    assert.deepStrictEqual(Object.keys(step).sort(), ["candidateFormDetail", "candidateWeights", "corpusCv", "cvLeagueTableJa", "decision", "drawBandChosen", "drawBandDetail", "drawStep", "gradFit", "newEval", "oldEval", "ownGuard", "ungated"]);
+    assert.ok(step.ungated === null || (step.ungated && typeof step.ungated.weights === "object" && Array.isArray(step.ungated.keys)), "ungated の形が違う");
+    assert.ok(step.drawStep === null || typeof step.drawStep.ran === "boolean", "drawStep の形が違う");
     const size = JSON.stringify(step).length;
     assert.ok(size < 20000, `返す結果が大きい(${size}文字)。全試合ぶんのデータを返していないか`);
     assert.strictEqual(typeof step.decision.adopt, "boolean"); assert.ok(step.corpusCv && Number.isFinite(step.corpusCv.n));

@@ -74,7 +74,8 @@ const mkFx = (id, leagueId, status, kickoffIso, homeId, awayId) => ({
 {
   // 公開前フルスロットルの既定値(このプロセスは PRELAUNCH_LEARNING 未設定=ON)
   ck("指示: 公開前モードが既定ON(PRELAUNCH_LEARNING)", dj.PRELAUNCH_LEARNING === true, String(dj.PRELAUNCH_LEARNING));
-  ck("指示: 公開前は予測上限90件/日・全試合拡張70件/日", dj.OWN_PREDICT_LOG_CAP === 90 && dj.EXTRA_FIXTURES_CAP === 70,
+  // v102 C で、公開前の予測上限は 90 → 120、全試合拡張は 70 → 100 になった
+  ck("指示: 公開前は予測上限120件/日・全試合拡張100件/日", dj.OWN_PREDICT_LOG_CAP === 120 && dj.EXTRA_FIXTURES_CAP === 100,
     JSON.stringify({ log: dj.OWN_PREDICT_LOG_CAP, extra: dj.EXTRA_FIXTURES_CAP }));
   // 環境変数1つで通常モードへ戻る(別プロセスで検証)
   const out = execFileSync(process.execPath, ["-e",

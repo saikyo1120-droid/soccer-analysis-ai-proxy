@@ -85,6 +85,10 @@ const req = (method, p) => new Promise((resolve, reject) => {
   const now = Date.now();
   const jst = (ms) => new Date(ms + 9 * 3600000).toISOString().slice(0, 10);
   const jstToday = jst(now);
+  // v103: 「今日のうちの、できれば N ミリ秒前」の時刻。日本時間の 0時〜1時に走らせると「1時間前」は前の日になり、「今日完走した記録」として置いても、
+  //   サーバーは正しく「今日ではない」と判定する(このテストが、その1時間だけ失敗していた)。今日の 0時より前には戻らない時刻を使う
+  const jstDayStart0Ms = Date.parse(`${jstToday}T00:00:00+09:00`);
+  const todayAgo = (ms) => new Date(Math.min(now, Math.max(now - ms, jstDayStart0Ms))).toISOString();
   const jstYesterday = jst(now - 86400000);
   const learnSpy = { calls: 0 };
   srvMod.__setTestHooks({
@@ -101,7 +105,7 @@ const req = (method, p) => new Promise((resolve, reject) => {
     reset();
     let d = await V.dailyLearningCompletedToday();
     assert.strictEqual(d.completed, false, JSON.stringify(d));
-    m.store.set("learn:progress", JSON.stringify({ date: jstToday, finished: true, at: new Date(now).toISOString(), startedAt: new Date(now - 1800000).toISOString() }));
+    m.store.set("learn:progress", JSON.stringify({ date: jstToday, finished: true, at: new Date(now).toISOString(), startedAt: todayAgo(1800000) }));
     d = await V.dailyLearningCompletedToday();
     assert.strictEqual(d.completed, true); assert.strictEqual(d.source, "progress");
     m.store.clear();
@@ -125,7 +129,7 @@ const req = (method, p) => new Promise((resolve, reject) => {
 
   await t("A2 run-daily: 今日完走済みなら ok:true・started:false・alreadyCompleted:true を返し、学習を起動せず、実行ロックも取らない", async () => {
     reset();
-    m.store.set("learn:growthlog:latest", JSON.stringify({ date: jstToday, ranAt: new Date(now - 3600000).toISOString(), runsToday: 1 }));
+    m.store.set("learn:growthlog:latest", JSON.stringify({ date: jstToday, ranAt: todayAgo(3600000), runsToday: 1 }));
     const r = await req("POST", "/api/learning/run-daily");
     assert.strictEqual(r.status, 200, JSON.stringify(r.body));
     assert.strictEqual(r.body.ok, true); assert.strictEqual(r.body.started, false); assert.strictEqual(r.body.alreadyCompleted, true);
@@ -138,7 +142,7 @@ const req = (method, p) => new Promise((resolve, reject) => {
 
   await t("A3 run-daily?force=1: 意図的な再実行は従来どおり走る(ガードを素通し)", async () => {
     reset();
-    m.store.set("learn:growthlog:latest", JSON.stringify({ date: jstToday, ranAt: new Date(now - 3600000).toISOString(), runsToday: 1 }));
+    m.store.set("learn:growthlog:latest", JSON.stringify({ date: jstToday, ranAt: todayAgo(3600000), runsToday: 1 }));
     const r = await req("POST", "/api/learning/run-daily?force=1");
     assert.strictEqual(r.status, 200, JSON.stringify(r.body));
     assert.strictEqual(r.body.started, true, JSON.stringify(r.body));
@@ -201,7 +205,7 @@ const req = (method, p) => new Promise((resolve, reject) => {
 
   await t("A7 自動QAからの再起動(triggerDailyLearningForRepair): 完走済みなら起動しても学習本体は走らない", async () => {
     reset();
-    m.store.set("learn:growthlog:latest", JSON.stringify({ date: jstToday, ranAt: new Date(now - 3600000).toISOString(), runsToday: 1 }));
+    m.store.set("learn:growthlog:latest", JSON.stringify({ date: jstToday, ranAt: todayAgo(3600000), runsToday: 1 }));
     const r = await V.triggerDailyLearningForRepair();
     await waitIdle(); await sleep(200);
     assert.strictEqual(learnSpy.calls, 0, JSON.stringify(r));
@@ -328,7 +332,7 @@ const req = (method, p) => new Promise((resolve, reject) => {
     reset();
     srvMod.__clearCache();
     const g = {
-      date: jstToday, ranAt: new Date(now).toISOString(), firstRanAt: new Date(now - 3600000).toISOString(), runsToday: 2, errors: [], warnings: { count: 0, items: [] },
+      date: jstToday, ranAt: new Date(now).toISOString(), firstRanAt: todayAgo(3600000), runsToday: 2, errors: [], warnings: { count: 0, items: [] },
       storeUsage: { measured: true, commandsThisRun: 1234, commandsToday: 2468, runsCounted: 2, byStage: [{ name: "⑤ 収集", storeCmds: 900 }], noteJa: "n" },
       universe: { coreClubsPlanned: 192, coreClubsUpdated: 192, dynamic: { adoptedTotal: 40, dueToday: 20, newToday: 20 }, teamMapSaved: true, skipped: [], errors: [] },
       dynamicUniverse: { ok: true, adoptedNow: [{ nameEn: "Dyn FC 1" }, { nameEn: "Dyn FC 2" }], adoptedAll: new Array(40).fill({ nameEn: "x" }), adoptedTodayBefore: 0, candidates: 61, prunedSeen: 3, retired: 0, warnings: [] },
