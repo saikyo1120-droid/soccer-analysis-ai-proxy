@@ -1045,6 +1045,41 @@
   .fixture-card.is-expanded .real-fixture-analyze-btn { background: var(--ink-chip); color: var(--ink-chip-text); }
   .status-badge { font-size: 11px; padding: 3px 9px; } .status-badge .vz-mk { display: none; }
   .fixture-league-header { border-bottom: none; font-size: 12.5px; color: var(--text-secondary); letter-spacing: 0.02em; margin-top: 6px; padding-bottom: 0; }
+  /* ---- v104.5: 大会の印(リーグのアイコン)。下に共通の形、その上に提供元の画像(読めたときだけ)。白い札に乗せるので、暗い画面でも濃い色の印が沈まない ---- */
+  .vz-lgi { position: relative; display: inline-flex; align-items: center; justify-content: center; flex: none; width: 20px; height: 20px; border-radius: 5px; overflow: hidden; vertical-align: -5px; background: var(--surface-2); color: var(--neutral-mark); box-shadow: inset 0 0 0 1px var(--hair); }
+  .vz-lgi svg { display: block; width: 13px; height: 13px; }
+  .vz-lgi img { position: absolute; inset: 0; width: 100%; height: 100%; box-sizing: border-box; padding: 2px; object-fit: contain; background: #fff; }
+  .vz-lgi.vz-sm { width: 16px; height: 16px; border-radius: 4px; vertical-align: -3px; margin-right: 5px; } .vz-lgi.vz-sm svg { width: 10px; height: 10px; } .vz-lgi.vz-sm img { padding: 1.5px; }
+  .fixture-league-header .vz-lgi { align-self: center; margin-right: -2px; }
+  .vz-hpill .vz-lgi.vz-sm { vertical-align: -3.5px; margin: -2px 5px -2px -2px; background: rgba(255,255,255,0.16); color: rgba(255,255,255,0.78); box-shadow: none; }
+  .vz-lgl { display: inline-flex; align-items: flex-start; gap: 6px; min-width: 0; text-align: left; } .vz-lgl .vz-lgi.vz-sm { margin: 0; }
+  /* ---- v104.6: クラブの印(クラブチームのアイコン)。提供元の画像が読めたときだけ出る。読めなければ、これまでの見た目(名前だけ・色の四角・頭文字の丸)。
+          画像は白い札に乗せる(暗い画面でも、濃い色の印が沈まない)。大きさは決めてある(読み込みで行がずれない) ---- */
+  /* 文の中の印は、となりのクラブ名と同じ行に置く(行の終わりに印だけが残り、名前が次の行へ行く、ということが無い)。
+     印の入れ物を「折り返さない」にして、うしろに「ここでは行を切らない」しるし(U+2060。目に見えず、画面の文字にも入らない)を CSS で足す。
+     クラブ名そのものは、これまでどおり途中で折り返せる(実ブラウザで確かめた: 幅 40〜330px の 291 通りで、印と名前が離れたのは 116 通り → 0 通り) */
+  .vz-tmi { white-space: nowrap; }
+  .vz-tmi::after { content: "\2060"; }
+  .vz-tmi img { display: inline-block; flex: none; width: 18px; height: 18px; vertical-align: -4px; margin-right: 5px; box-sizing: border-box; padding: 1.5px; object-fit: contain; background: #fff; border-radius: 4px; box-shadow: 0 0 0 1px var(--hair); }
+  .vz-tmk { position: relative; display: inline-flex; align-items: center; justify-content: center; flex: none; width: 20px; height: 20px; }
+  .vz-tmk img { position: absolute; inset: 0; width: 100%; height: 100%; box-sizing: border-box; padding: 1.5px; object-fit: contain; background: #fff; border-radius: 5px; box-shadow: 0 0 0 1px var(--hair); }
+  .vz-crest { position: relative; overflow: hidden; }
+  .vz-crest img { position: absolute; inset: 0; width: 100%; height: 100%; box-sizing: border-box; padding: 15%; object-fit: contain; background: #fff; border-radius: 50%; }
+  .vz-h2-ico .vz-tmi img { width: 22px; height: 22px; vertical-align: -5px; margin-right: 7px; }
+  .vz-tmi.vz-sm img { width: 15px; height: 15px; vertical-align: -3px; margin-right: 4px; padding: 1px; border-radius: 3px; }
+  .vz-tmi.vz-ml img { margin-left: 6px; margin-right: 0; }
+  /* 凡例の中(横に並べる入れ物)では、印は並びの1つ。行を切らないしるしは要らない(あいだが広がる) */
+  .vz-teams .vz-tmi::after { content: none; } .vz-teams .vz-tmi img { display: block; margin: 0; vertical-align: 0; }
+  /* 選手の写真の右下に重ねる、クラブの印(選手カード・今日の注目選手)。カードは幅が狭いので、クラブ名の前に置くと名前の折り返しが増える。
+     写真に重ねれば、文字の並びは1px も変わらない(読めなければ印ごと消える=写真だけ) */
+  .vz-avw { position: relative; display: inline-flex; flex: none; }
+  .vz-tmi.vz-bdg { position: absolute; right: -5px; bottom: -4px; } .vz-tmi.vz-bdg::after { content: none; }
+  .vz-tmi.vz-bdg img { display: block; width: 18px; height: 18px; margin: 0; vertical-align: 0; box-shadow: 0 0 0 1px var(--hair), 0 1px 2px rgba(0, 0, 0, 0.16); }
+  .ps-picks .ps-pick .vz-avw { grid-row: 1 / span 2; }
+  /* ついでに直す(本番の v104.4 にもある): 勝率の数字と「%」が、別の行に分かれることがあった(幅320pxで、回答AIの吹き出しの中の対戦分析。「48」の下の行に「%」)。数字と % は、いつも同じ行に置く */
+  .vz-p3 b { white-space: nowrap; }
+  /* 読み終わるまでは見せない(読み込みが遅い・止まっている間は、色の四角・頭文字が見えたまま。白い札だけが先に出ることがない) */
+  .vz-tmi img:not([data-ok]), .vz-tmk img:not([data-ok]), .vz-crest img:not([data-ok]) { visibility: hidden; }
   .fixture-status-heading { font-size: 14px; margin-top: 4px; }
   #fixtureSearchInput { border: 1px solid transparent !important; border-radius: 12px !important; }
   #fixturesContextNote { background: var(--surface-2) !important; border-radius: 12px !important; }
@@ -1228,9 +1263,12 @@
   #langHonestNote { margin: 0 0 14px !important; padding: 10px 13px !important; border: none !important; border-radius: 14px !important; background: var(--surface-1); box-shadow: var(--shadow-card); font-size: 12px !important; line-height: 1.6; color: var(--text-secondary); opacity: 1 !important; }
   .rank-band .rank-cap { min-width: 0; white-space: normal; overflow-wrap: break-word; }
   .rank-band .rank-label { overflow-wrap: break-word; word-break: normal; }
-  /* v104.4: 英語・スペイン語は、見出しとして出す言葉(ランクの呼び名・対決のボタン)の頭の1字を大文字にする */
+  /* v104.4: 英語・スペイン語は、見出しとして出す言葉(ランクの呼び名・対決のボタン)の頭の1字を大文字にする。
+     v104.5: 対決のボタンは、中の <span> に当てる。スマホの幅(760px 以下)では、ボタンを押しやすくする決まり(button { display: inline-flex })が
+     効いていて、::first-letter は flex の入れ物そのものには付かない(v104.4 の決まりは、パソコンの幅でしか効いていなかった) */
   html[lang="en"] .rank-band .rank-label::first-letter, html[lang="es"] .rank-band .rank-label::first-letter,
-  html[lang="en"] .duel-pick-btn::first-letter, html[lang="es"] .duel-pick-btn::first-letter { text-transform: uppercase; }
+  html[lang="en"] .duel-pick-btn > span::first-letter, html[lang="es"] .duel-pick-btn > span::first-letter { text-transform: uppercase; }
+  .duel-pick-btn > span { display: inline-block; }
   @media (max-width: 520px) {
     /* v104.4: 英語・スペイン語は言葉が長いので、スマホの幅では、ランクの名前を札と自信の数字の下の行に出す(「confide / nce」と語の途中で折れていた) */
     html[lang="en"] .rank-band, html[lang="es"] .rank-band { grid-template-areas: "letter cap conf" "label label label" "why why why"; }
@@ -6894,6 +6932,7 @@ const VZ = (function () {
     warn: '<svg class="vz-ic" viewBox="0 0 12 12" aria-hidden="true"><path d="M6 .9 11.6 10.6H.4z"/><path d="M6 4.4v3M6 8.8v.2" fill="none" stroke="var(--surface-1)" stroke-width="1.3" stroke-linecap="round"/></svg>',
     arrow: '<svg class="vz-arrow" viewBox="0 0 16 10" aria-hidden="true"><path d="M1 5h13M10 1l4 4-4 4"/></svg>',
     person: '<svg viewBox="0 0 48 48" aria-hidden="true"><circle cx="24" cy="18.5" r="8.2"/><path d="M7.5 43c1.7-8.6 8.2-12.8 16.5-12.8S38.8 34.4 40.5 43z"/></svg>',
+    cup: '<svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M7 3.5h10v6.2a5 5 0 0 1-10 0z"/><path fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" d="M7 5.6H4.3v1.7a3.2 3.2 0 0 0 2.9 3.2M17 5.6h2.7v1.7a3.2 3.2 0 0 1-2.9 3.2"/><rect fill="currentColor" x="11" y="14.2" width="2" height="3.6"/><rect fill="currentColor" x="7.6" y="17.8" width="8.8" height="2.7" rx="1"/></svg>',
     ball: '<svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="#fff" stroke-width="1.6" stroke-linejoin="round" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><path d="M12 7.4l4.2 3-1.6 4.9H9.4l-1.600-4.900zM12 7.400V3.200M16.200 10.400l3.900-1.300M14.600 15.300l2.500 3.400M9.400 15.300l-2.500 3.400M7.800 10.400 3.900 9.100"/></svg>',
   };
   const PILL = { good: ["vz-good", "up"], up: ["vz-good", "up"], mid: ["vz-mid", "mid"], weak: ["vz-weak", "down"], down: ["vz-weak", "down"], hit: ["vz-good", "check"], miss: ["vz-weak", "cross"], warn: ["vz-warn", "warn"], info: ["vz-info", "dot"], plain: ["", ""] };
@@ -6921,10 +6960,11 @@ const VZ = (function () {
   /** 自信ランクの札。letter が空なら「―」(自信なし・対象外) */
   const rankBadge = (letter, size) => { const l = String(letter == null ? "" : letter).trim(); return `<span class="vz-rk${size === "lg" ? " vz-lg" : ""}${l ? (l === "B" ? " vz-b" : "") : " vz-none"}">${l ? esc(l) : IC.mid}</span>`; };
   /** クラブの印(エンブレムの代わり)。アルファベット表記の頭文字。side: "h"(青)/"a"(オレンジ)/"n"(色なし) */
-  function crest(nameEn, side, size) {
+  function crest(nameEn, side, size, id, url) {
     const s = String(nameEn == null ? "" : nameEn).replace(/^(?:(?:FC|AC|SC|AS|SS|CF|CD|RC|SV|VfB|VfL|TSG|RB|1\.)\s+)+/i, "").trim();
     const ch = (s.match(/[A-Za-z0-9À-ÿ]/) || [s.charAt(0) || "?"])[0].toUpperCase();
-    return `<div class="vz-crest${side === "a" ? " vz-a" : side === "n" ? " vz-n" : ""}${size ? " vz-" + size : ""}" aria-hidden="true">${esc(ch)}</div>`;
+    const u = teamLogoUrl(id, url); // v104.6: クラブの印(読めたときだけ、頭文字の上に重ねる。読めなければ画像を外す=頭文字の丸が見える)
+    return `<div class="vz-crest${side === "a" ? " vz-a" : side === "n" ? " vz-n" : ""}${size ? " vz-" + size : ""}" aria-hidden="true">${esc(ch)}${u ? `<img src="${esc(u)}" alt="" loading="lazy" decoding="async" referrerpolicy="no-referrer" onload="this.dataset.ok=1" onerror="this.remove()">` : ""}</div>`;
   }
   /** いまの画面の言語("ja" / "en" / "zh" / "es")。window が無い環境(テスト)では "ja" */
   const lang = () => { try { return String((typeof window !== "undefined" && window && window.appLang) || "ja"); } catch (e) { return "ja"; } };
@@ -7007,7 +7047,39 @@ const VZ = (function () {
     : '<svg class="vz-deco" viewBox="0 0 390 230" preserveAspectRatio="xMaxYMid slice" aria-hidden="true"><g fill="none" stroke="#ffffff" stroke-opacity="0.07" stroke-width="1.5"><line x1="292" y1="-10" x2="292" y2="240"/><circle cx="292" cy="112" r="84"/></g><circle cx="292" cy="112" r="2.6" fill="#ffffff" fill-opacity="0.16"/></svg>';
   /** 写真の丸。人の形を下に敷き、写真が読めたときだけ上に重ねる(読めなければ人の形が見える)。url は https の画像だけを通す。cls: "vz-sm"=一覧用の小さい丸 */
   const avatar = (url, cls) => `<span class="vz-avatar${cls ? " " + esc(cls) : ""}">${IC.person}${/^https:\/\/[^\s"'<>]+$/i.test(String(url || "")) ? `<img src="${esc(url)}" alt="" loading="lazy" referrerpolicy="no-referrer" onerror="this.remove()">` : ""}</span>`;
-  return { esc, IC, lang, l10n, formMark, pill, band, meter, seg, prob3, rankBadge, crest, form, cmpRow, fact, pips, rate, board, kpi, strip, rows, radar, spark, pitchDeco, avatar };
+  /** v104.5: 大会の印の画像の URL。試合データの提供元(API-Football)の画像置き場にある「大会の印」だけを通す。
+   *  url = サーバーが渡した、提供元の応答そのままの URL(あれば、それを使う)。無ければ、大会の番号 id から同じ置き場の URL を作る。
+   *  どちらも使えなければ ""(印は共通の形になる)。それ以外の場所の画像は、渡されても表示しない */
+  const LEAGUE_LOGO_RE = /^https:\/\/media(?:-\d+)?\.api-sports\.io\/football\/leagues\/\d{1,7}\.(?:png|svg)$/;
+  function leagueLogoUrl(id, url) {
+    const u = typeof url === "string" ? url.trim() : "";
+    if (LEAGUE_LOGO_RE.test(u)) return u;
+    if (id === null || id === undefined || id === "" || typeof id === "boolean") return "";
+    const n = Number(id);
+    return Number.isInteger(n) && n > 0 && n < 10000000 ? "https://media.api-sports.io/football/leagues/" + n + ".png" : "";
+  }
+  /** v104.5: 大会の印。下に共通の形(優勝カップ)を敷き、提供元の画像が読めたときだけ上に重ねる(読めなければ、共通の形が見える)。
+   *  飾りなので、読み上げ・訳の対象にしない(大会の名前は、となりに文字で出ている)。cls: "vz-sm" = 文の中に置く小さい印 */
+  const leagueIcon = (id, url, cls) => { const u = leagueLogoUrl(id, url); return `<span class="vz-lgi${cls ? " " + esc(cls) : ""}" aria-hidden="true">${IC.cup}${u ? `<img src="${esc(u)}" alt="" loading="lazy" decoding="async" referrerpolicy="no-referrer" onerror="this.remove()">` : ""}</span>`; };
+  /** v104.6: クラブの印の画像の URL。提供元(API-Football)の画像置き場にある「クラブの印」だけを通す(大会の印と同じ決まり)。
+   *  url = サーバーが渡した、提供元の応答そのままの URL(あれば、それを使う)。無ければ、クラブの番号 id から同じ置き場の URL を作る。どちらも使えなければ "" */
+  const TEAM_LOGO_RE = /^https:\/\/media(?:-\d+)?\.api-sports\.io\/football\/teams\/\d{1,8}\.(?:png|svg)$/;
+  function teamLogoUrl(id, url) {
+    const u = typeof url === "string" ? url.trim() : "";
+    if (TEAM_LOGO_RE.test(u)) return u;
+    if (id === null || id === undefined || id === "" || typeof id === "boolean") return "";
+    const n = Number(id);
+    return Number.isInteger(n) && n > 0 && n < 100000000 ? "https://media.api-sports.io/football/teams/" + n + ".png" : "";
+  }
+  // 画像は、読み終わるまで見せない(CSS の img:not([data-ok]))。読み込みが遅い・止まっている間は、下の形(色の四角・頭文字)が見えたままになる
+  const teamImg = (u, onerr) => `<img src="${esc(u)}" alt="" loading="lazy" decoding="async" referrerpolicy="no-referrer" onload="this.dataset.ok=1" onerror="${onerr}">`;
+  /** v104.6: 文の中の、クラブ名の前に置く小さい印。番号も URL も無ければ何も出さない。画像が読めなければ、印ごと消す(名前だけ=これまでと同じ見た目)。
+   *  飾りなので、読み上げ・訳の対象にしない(クラブの名前は、となりに文字で出ている) */
+  const teamIcon = (id, url, cls) => { const u = teamLogoUrl(id, url); return u ? `<span class="vz-tmi${cls ? " " + esc(cls) : ""}" aria-hidden="true">${teamImg(u, "this.parentNode.remove()")}</span>` : ""; };
+  /** v104.6: 試合の一覧の行の頭の印。これまでの色の四角(ホーム=青・アウェイ=オレンジ)の上に、読めたときだけクラブの印を重ねる。
+   *  読めなければ画像を外す(色の四角が見える)。番号も URL も無ければ、これまでと同じ色の四角だけ */
+  const teamMark = (side, id, url) => { const sw = `<i class="vz-sw vz-${side === "a" ? "a" : "h"}"></i>`; const u = teamLogoUrl(id, url); return u ? `<span class="vz-tmk" aria-hidden="true">${sw}${teamImg(u, "this.remove()")}</span>` : sw; };
+  return { esc, IC, lang, l10n, formMark, pill, band, meter, seg, prob3, rankBadge, crest, form, cmpRow, fact, pips, rate, board, kpi, strip, rows, radar, spark, pitchDeco, avatar, leagueIcon, leagueLogoUrl, teamIcon, teamMark, teamLogoUrl };
 })();
 
 /* ---- 画面の外枠の動き(飾りの絵文字を出さない・下のメニュー・色を覚える)---- */
@@ -10189,12 +10261,12 @@ function simulatePerformance(player) {
 
   // league fit
   const leagueFit = [
-    { name: "プレミアリーグ(イングランド)", score: A.physical * 0.4 + A.speed * 0.35 + A.tactical * 0.25 },
-    { name: "ラ・リーガ(スペイン)", score: A.dribbling * 0.4 + A.passing * 0.35 + A.tactical * 0.25 },
-    { name: "ブンデスリーガ(ドイツ)", score: A.speed * 0.35 + A.physical * 0.3 + A.tactical * 0.35 },
-    { name: "セリエA(イタリア)", score: A.defense * 0.4 + A.tactical * 0.35 + A.physical * 0.25 },
-    { name: "リーグ・アン(フランス)", score: A.speed * 0.45 + A.dribbling * 0.35 + A.attack * 0.2 }
-  ].map(function (l) { return { name: l.name, score: Math.round(l.score) }; }).sort(function (a, b) { return b.score - a.score; }).slice(0, 3);
+    { id: 39, name: "プレミアリーグ(イングランド)", score: A.physical * 0.4 + A.speed * 0.35 + A.tactical * 0.25 },
+    { id: 140, name: "ラ・リーガ(スペイン)", score: A.dribbling * 0.4 + A.passing * 0.35 + A.tactical * 0.25 },
+    { id: 78, name: "ブンデスリーガ(ドイツ)", score: A.speed * 0.35 + A.physical * 0.3 + A.tactical * 0.35 },
+    { id: 135, name: "セリエA(イタリア)", score: A.defense * 0.4 + A.tactical * 0.35 + A.physical * 0.25 },
+    { id: 61, name: "リーグ・アン(フランス)", score: A.speed * 0.45 + A.dribbling * 0.35 + A.attack * 0.2 }
+  ].map(function (l) { return { id: l.id, name: l.name, score: Math.round(l.score) }; }).sort(function (a, b) { return b.score - a.score; }).slice(0, 3);
 
   return { form: form, avgRating: avgRating, condStatus: condStatus, condPct: condPct, condColor: condColor, trend: trend, pattern: pattern, isGK: isGK, managerFit: managerFit, leagueFit: leagueFit };
 }
@@ -10673,7 +10745,7 @@ function renderPlayerCard(player, level) {
   const managerFitHtml = sim.managerFit.map(m => `
     <div class="fit-row"><div><div class="fit-name">${m.name}</div><div class="fit-desc">${m.desc}</div></div><span class="stars">${starStr(m.score/20)}</span></div>`).join("");
   const leagueFitHtml = sim.leagueFit.map(l => `
-    <div class="fit-row"><div class="fit-name">${l.name}</div><span class="stars">${starStr(l.score/20)}</span></div>`).join("");
+    <div class="fit-row"><div class="fit-name">${VZ.leagueIcon(l.id, null, "vz-sm")}${l.name}</div><span class="stars">${starStr(l.score/20)}</span></div>`).join("");
 
   wrap.innerHTML = `
     ${player.isFallback ? `<div class="card" style="border-color:var(--warning);"><p style="margin:0; font-size:13px;">⚠️ 「${escapeHtml(player.name)}」は詳細プロフィール未登録の選手です。根拠のない推定(能力値・プレースタイル診断など)は表示せず、外部ソースと実データの確認結果だけを表示します。</p></div>` : ""}
@@ -11071,7 +11143,7 @@ function fixtureRowHtml(f) {
   const hasScore = !!(f.score && f.score.home !== null && f.score.home !== undefined);
   const hsN = hasScore ? Number(f.score.home) : NaN, asN = hasScore ? Number(f.score.away) : NaN;
   const lead = Number.isFinite(hsN) && Number.isFinite(asN) ? (hsN > asN ? "h" : asN > hsN ? "a" : "") : "";
-  const teamLine = (name, side, sc) => `<div class="vz-fx-t${lead === side ? " vz-lead" : ""}"><i class="vz-sw vz-${side}"></i><span class="vz-fx-n">${escapeHtml(name)}</span>${hasScore ? `<b class="vz-fx-sc">${escapeHtml(String(sc))}</b>` : ""}</div>`;
+  const teamLine = (team, side, sc) => `<div class="vz-fx-t${lead === side ? " vz-lead" : ""}">${VZ.teamMark(side, team.id, team.logo)}<span class="vz-fx-n">${escapeHtml(team.name)}</span>${hasScore ? `<b class="vz-fx-sc">${escapeHtml(String(sc))}</b>` : ""}</div>`;
   const badgeClass = group === "live" ? "is-live" : group === "finished" ? "is-finished" : group === "upcoming" ? "is-upcoming" : "is-other";
   const badge = `<span class="status-badge ${badgeClass}">${group === "live" ? '<span class="live-dot"></span>' : ""}${fixtureStatusLabel(f.status, group)}</span>`;
   // UI/UX統一ラウンド: ホームの「今日のAI予想」と同じ情報(予想勝者・勝率・
@@ -11081,7 +11153,7 @@ function fixtureRowHtml(f) {
     <div class="fixture-card" data-fixture-card="${f.id}">
       <div class="real-fixture-row${group === "live" ? " is-live" : ""}">
         <div>
-          <div class="teams${lead ? " vz-has-lead" : ""}">${teamLine(f.home.name, "h", hasScore ? f.score.home : "")}${teamLine(f.away.name, "a", hasScore ? f.score.away : "")}</div>
+          <div class="teams${lead ? " vz-has-lead" : ""}">${teamLine(f.home, "h", hasScore ? f.score.home : "")}${teamLine(f.away, "a", hasScore ? f.score.away : "")}</div>
           <div class="sub">${badge} ${timeStr}${f.venue ? " ・ " + escapeHtml(f.venue) : ""}</div>
         </div>
         <button class="match-analyze-btn real-fixture-analyze-btn" data-fixture-id="${f.id}">${group === "finished" ? "答え合わせを見る ▶" : "AI分析を見る ▶"}</button>
@@ -11099,13 +11171,13 @@ function fixturesByLeagueHtml(fixtures) {
     const groupKey = `${f.league || "その他"}|${f.country || ""}`;
     if (!(groupKey in groupIndex)) {
       groupIndex[groupKey] = groups.length;
-      groups.push({ league: f.league || "その他の大会", country: f.country || "", fixtures: [] });
+      groups.push({ league: f.league || "その他の大会", country: f.country || "", leagueId: f.leagueId ?? null, leagueLogo: f.leagueLogo || null, fixtures: [] }); // v104.5: 大会の印のための番号と URL
     }
     groups[groupIndex[groupKey]].fixtures.push(f);
   });
   return groups.map(g => `
     <div class="fixture-league-group">
-      <h3 class="fixture-league-header">🏆 ${escapeHtml(g.league)}${g.country ? `<span class="fixture-league-country">(${escapeHtml(g.country)})</span>` : ""}</h3>
+      <h3 class="fixture-league-header">${VZ.leagueIcon(g.leagueId, g.leagueLogo)}🏆 ${escapeHtml(g.league)}${g.country ? `<span class="fixture-league-country">(${escapeHtml(g.country)})</span>` : ""}</h3>
       ${g.fixtures.map(fixtureRowHtml).join("")}
     </div>`).join("");
 }
@@ -11622,7 +11694,7 @@ function knowledgeRecentFormHtml(form) {
 }
 function buildKnowledgeSideHtml(teamName, side, opts) {
   const name = escapeHtml(teamName || "");
-  const sw = opts && (opts.side === "h" || opts.side === "a") ? `<i class="vz-sw vz-${opts.side}"></i>` : "";
+  const sw = opts && (opts.side === "h" || opts.side === "a") ? VZ.teamMark(opts.side, opts.teamId, opts.logo) : ""; // v104.6: 色の四角の上に、クラブの印(読めたときだけ)
   const indexUnavailable = !!(opts && opts.indexUnavailable); // v104.1(総点検): 選手索引を読み出せなかった(「取り込み中」とは言わない)
   if (!side) return `<div class="vz-side"><strong class="vz-side-h">${sw}${name}</strong><p class="value-note" style="margin:4px 0 0;"><span>取得できません</span></p></div>`;
   if (side.tracked === false) {
@@ -11670,11 +11742,11 @@ function buildKnowledgeSideHtml(teamName, side, opts) {
 function matchHeroHtml(f, titleHtml, pillsHtml, midHtml) {
   return `<header class="vz-hero vz-hero-match vz-inset">${VZ.pitchDeco("center")}
         <h2 class="vz-match-title">${titleHtml}</h2>
-        <div class="vz-match-meta">${pillsHtml || ""}${f.league ? `<span class="vz-hpill">${escapeHtml(f.league)}</span>` : ""}${f.venue ? `<span>${escapeHtml(f.venue)}</span>` : ""}</div>
+        <div class="vz-match-meta">${pillsHtml || ""}${f.league ? `<span class="vz-hpill">${VZ.leagueIcon(f.leagueId, f.leagueLogo, "vz-sm")}${escapeHtml(f.league)}</span>` : ""}${f.venue ? `<span>${escapeHtml(f.venue)}</span>` : ""}</div>
         <div class="vz-vs">
-          <div class="vz-vs-team">${VZ.crest(f.home.name, "h", "lg")}<b>${escapeHtml(f.home.name)}</b><span>ホーム</span></div>
+          <div class="vz-vs-team">${VZ.crest(f.home.name, "h", "lg", f.home.id, f.home.logo)}<b>${escapeHtml(f.home.name)}</b><span>ホーム</span></div>
           <div class="vz-vs-mid">${midHtml}</div>
-          <div class="vz-vs-team">${VZ.crest(f.away.name, "a", "lg")}<b>${escapeHtml(f.away.name)}</b><span>アウェイ</span></div>
+          <div class="vz-vs-team">${VZ.crest(f.away.name, "a", "lg", f.away.id, f.away.logo)}<b>${escapeHtml(f.away.name)}</b><span>アウェイ</span></div>
         </div>
       </header>`;
 }
@@ -11684,11 +11756,12 @@ function matchFlowBlockHtml(f, events, labelJa, homeAvg, awayAvg) {
   const tl = eventsTimelineVisualHtml(events, f.home.name);
   const cmp = (homeAvg !== null && awayAvg !== null) ? VZ.cmpRow({ label: labelJa, h: homeAvg, a: awayAvg, hs: homeAvg.toFixed(2), as: awayAvg.toFixed(2) }) : "";
   if (!tl && !cmp) return "";
-  return `<div class="vz-divide vz-flow"><div class="vz-teams"><span><i class="vz-sw vz-h"></i>${escapeHtml(f.home.name)}</span><span>${escapeHtml(f.away.name)}<i class="vz-sw vz-a"></i></span></div>
+  return `<div class="vz-divide vz-flow"><div class="vz-teams"><span><i class="vz-sw vz-h"></i>${VZ.teamIcon(f.home.id, f.home.logo)}${escapeHtml(f.home.name)}</span><span>${VZ.teamIcon(f.away.id, f.away.logo)}${escapeHtml(f.away.name)}<i class="vz-sw vz-a"></i></span></div>
       ${tl}${cmp ? `<div class="rating-bar-wrap">${cmp}</div>` : ""}</div>`;
 }
 /** v104.3「くらべる」: 両クラブの実測を左右の棒で並べる。両方に値がある項目だけを出す(片方だけの項目は出さない=比べられない) */
-function knowledgeCompareHtml(homeName, awayName, kh, ka) {
+function knowledgeCompareHtml(homeName, awayName, kh, ka, f) {
+  const legendIcon = (t) => (t ? VZ.teamIcon(t.id, t.logo) : ""); // v104.6: 凡例の名前の前に、クラブの印(f = 試合。無ければ出さない)
   const dh = kh && kh.dossier, da = ka && ka.dossier;
   const fin = (v) => v !== null && v !== undefined && Number.isFinite(Number(v));
   const rows = [];
@@ -11704,7 +11777,7 @@ function knowledgeCompareHtml(homeName, awayName, kh, ka) {
   if (ih && ia && fin(ih.count) && fin(ia.count)) rows.push(VZ.fact(Number(ih.count), "怪我・出場停止", Number(ia.count), "人"));
   if (!rows.length) return "";
   return `<div class="vz-divide"><h3 class="vz-h3"><span>くらべる</span></h3>
-    <div class="vz-teams"><span><i class="vz-sw vz-h"></i>${escapeHtml(homeName)}</span><span>${escapeHtml(awayName)}<i class="vz-sw vz-a"></i></span></div>
+    <div class="vz-teams"><span><i class="vz-sw vz-h"></i>${legendIcon(f && f.home)}${escapeHtml(homeName)}</span><span>${legendIcon(f && f.away)}${escapeHtml(awayName)}<i class="vz-sw vz-a"></i></span></div>
     ${rows.join("")}</div>`;
 }
 function buildUpcomingPreviewHtml(analysis, level) {
@@ -11737,8 +11810,8 @@ function buildUpcomingPreviewHtml(analysis, level) {
   }
   const sidesHtml = `
       <div class="vz-sides">
-        ${buildKnowledgeSideHtml(f.home.name, kh, { indexUnavailable: !!(k && k.indexUnavailable), side: "h" })}
-        ${buildKnowledgeSideHtml(f.away.name, ka, { indexUnavailable: !!(k && k.indexUnavailable), side: "a" })}
+        ${buildKnowledgeSideHtml(f.home.name, kh, { indexUnavailable: !!(k && k.indexUnavailable), side: "h", teamId: f.home.id, logo: f.home.logo })}
+        ${buildKnowledgeSideHtml(f.away.name, ka, { indexUnavailable: !!(k && k.indexUnavailable), side: "a", teamId: f.away.id, logo: f.away.logo })}
       </div>`;
 
   // UI/UX統一ラウンド: ホームと同じ「AIの予想(勝敗・勝率バー・根拠)」を
@@ -11758,7 +11831,7 @@ function buildUpcomingPreviewHtml(analysis, level) {
       ${matchHeroHtml(f, `🔮 試合前プレビュー: ${escapeHtml(f.home.name)} vs ${escapeHtml(f.away.name)}`, "", timeStr ? `<span>${dayStr}</span><b>${clockStr}</b><span>キックオフ</span>` : `<b>vs</b>`)}
       ${ownPred ? predictionSummaryBlockHtml(ownPred, "🤖 AIの予想") : noOwnHtml}
       ${leadHtml}
-      ${knowledgeCompareHtml(f.home.name, f.away.name, kh, ka)}
+      ${knowledgeCompareHtml(f.home.name, f.away.name, kh, ka, f)}
       ${sidesHtml}
       <p class="value-note" style="margin-top:8px;">※これはAIによる展開予想であり、実際の試合結果を保証するものではありません。</p>
     </div>`;
@@ -11919,11 +11992,11 @@ function buildLiveAnalysisHtml(analysis, level) {
       ${flowHtml}
       <div class="vz-sides">
         <div class="vz-side">
-          <strong class="vz-side-h"><i class="vz-sw vz-h"></i>${escapeHtml(f.home.name)} 現在の選手評価</strong>
+          <strong class="vz-side-h">${VZ.teamMark("h", f.home.id, f.home.logo)}${escapeHtml(f.home.name)} 現在の選手評価</strong>
           <div class="vz-list vz-kp" style="margin-top:6px;">${analysis.homePlayers.map(playerRatingRowHtml).join("") || `<p class="value-note">${escapeHtml(analysis.playersUnavailableReasonJa || "まだ評価データがありません。")}</p>`}</div>
         </div>
         <div class="vz-side">
-          <strong class="vz-side-h"><i class="vz-sw vz-a"></i>${escapeHtml(f.away.name)} 現在の選手評価</strong>
+          <strong class="vz-side-h">${VZ.teamMark("a", f.away.id, f.away.logo)}${escapeHtml(f.away.name)} 現在の選手評価</strong>
           <div class="vz-list vz-kp" style="margin-top:6px;">${analysis.awayPlayers.map(playerRatingRowHtml).join("") || `<p class="value-note">${escapeHtml(analysis.playersUnavailableReasonJa || "まだ評価データがありません。")}</p>`}</div>
         </div>
       </div>
@@ -11969,11 +12042,11 @@ function buildFinishedAnalysisHtml(analysis, level) {
       ${flowHtml}
       <div class="vz-sides">
         <div class="vz-side">
-          <strong class="vz-side-h"><i class="vz-sw vz-h"></i>${escapeHtml(f.home.name)} 選手評価${analysis.motmHome ? "(MOTM候補: " + escapeHtml(analysis.motmHome.name) + ")" : ""}</strong>
+          <strong class="vz-side-h">${VZ.teamMark("h", f.home.id, f.home.logo)}${escapeHtml(f.home.name)} 選手評価${analysis.motmHome ? "(MOTM候補: " + escapeHtml(analysis.motmHome.name) + ")" : ""}</strong>
           <div class="vz-list vz-kp" style="margin-top:6px;">${analysis.homePlayers.map(playerRatingRowHtml).join("") || `<p class="value-note">${escapeHtml(analysis.playersUnavailableReasonJa || "選手評価データがありません。")}</p>`}</div>
         </div>
         <div class="vz-side">
-          <strong class="vz-side-h"><i class="vz-sw vz-a"></i>${escapeHtml(f.away.name)} 選手評価${analysis.motmAway ? "(MOTM候補: " + escapeHtml(analysis.motmAway.name) + ")" : ""}</strong>
+          <strong class="vz-side-h">${VZ.teamMark("a", f.away.id, f.away.logo)}${escapeHtml(f.away.name)} 選手評価${analysis.motmAway ? "(MOTM候補: " + escapeHtml(analysis.motmAway.name) + ")" : ""}</strong>
           <div class="vz-list vz-kp" style="margin-top:6px;">${analysis.awayPlayers.map(playerRatingRowHtml).join("") || `<p class="value-note">${escapeHtml(analysis.playersUnavailableReasonJa || "選手評価データがありません。")}</p>`}</div>
         </div>
       </div>
@@ -12102,7 +12175,7 @@ async function renderScoutFeed() {
     .slice(0, 24)
     .map((it) => `<li class="vz-feed-li">
         <strong>${esc(it.name || "-")}</strong>
-        <span class="muted" style="font-size:12px;margin-left:6px">${esc(teamLabel(it))}</span>
+        <span class="muted" style="font-size:12px;margin-left:6px">${clubIco(it, "vz-sm")}${esc(teamLabel(it))}</span>
         <div class="muted" style="font-size:12.5px">${esc(it.labelJa)}: ${esc(it.detailJa || "")}</div>
       </li>`).join("");
   const counts = data.counts || {};
@@ -13244,9 +13317,10 @@ function matchupCardHtml(d) {
   const b = d.basis || {};
   const basisLine = `<div class="value-note" style="margin-top:2px; opacity:.85;"><span>もとにしたもの</span>: <span>地力レーティング(実試合</span>${Number(b.ratingMatches || 0)}<span>件から学習)</span>${Number.isFinite(b.weightsVersion) ? ` ・ <span>学習v</span>${Number(b.weightsVersion)}<span>の重み</span>` : ""}</div>`;
   const limitLine = `<div class="value-note" style="margin-top:2px; opacity:.85;">${escapeHtml(d.limitsJa || "")}</div>`;
-  return `
-    <div style="margin-top:8px; padding:10px 12px; border:1px solid var(--border); border-left:4px solid var(--series-2); border-radius:8px;">
-      <div><strong>${homeName} vs ${awayName}</strong></div>
+  // v104.6: 吹き出し(.chat-bubble)は white-space: pre-wrap。ここの改行・字下げが「空の行」として出て、中身のあいだに大きなすき間ができていた。
+  //   カードの中は、ふつうの詰め方(white-space: normal)にする。カードの前にも改行を置かない(置くと、前置きの文とカードのあいだに空の行が出る)
+  return `<div style="white-space:normal; margin-top:8px; padding:10px 12px; border:1px solid var(--border); border-left:4px solid var(--series-2); border-radius:8px;">
+      <div><strong>${VZ.teamIcon(d.home && d.home.id, null)}${homeName} vs ${VZ.teamIcon(d.away && d.away.id, null)}${awayName}</strong></div>
       ${d.lambdaClamped ? `<div class="value-note" style="margin-top:2px;">⚠️ <span>この試合はモデルの推定が現実的な範囲を外れました(確率は割り引いて見てください)</span></div>` : ""}
       ${predBarHtml(barP)}
       <div style="margin-top:4px;">🤖 <span>AIの見立て</span>: <strong>${winnerLabel}</strong>${d.topScoreline ? `(<span>最有力スコア</span> ${escapeHtml(d.topScoreline)})` : ""}</div>
@@ -15010,16 +15084,18 @@ async function shareDuelImage() {
   } catch (e) { /* キャンセル等 */ }
 }
 const DUEL_PICK_LABELS = { home: "ホーム勝ち", draw: "引き分け", away: "アウェイ勝ち" };
+/** v104.6: 予想の題の、クラブ名の前に置く印(side = "home" / "away")。番号も URL も無ければ何も出さない */
+function predTeamIcon(p, side) { const t = p && p[side]; return t ? VZ.teamIcon(t.id, t.logo) : ""; }
 function duelPickRowHtml(p, homeName, awayName, kickoffStr) {
   return `
     <div>
-      <div class="pred-title"><strong>${homeName} vs ${awayName}</strong></div>
-      <div class="pred-meta">${escapeHtml(p.league || "")}${kickoffStr ? " ・ " + kickoffStr : ""}</div>
+      <div class="pred-title"><strong>${predTeamIcon(p, "home")}${homeName} vs ${predTeamIcon(p, "away")}${awayName}</strong></div>
+      <div class="pred-meta">${p.league ? VZ.leagueIcon(p.leagueId, p.leagueLogo, "vz-sm") : ""}${escapeHtml(p.league || "")}${kickoffStr ? " ・ " + kickoffStr : ""}</div>
       <div style="margin-top:6px;">🤜🤛 <strong>AIより先に、あなたの予想は?</strong> <span class="value-note">(選ぶとAIの予想が見えます)</span></div>
       <div style="margin-top:6px; display:flex; gap:6px; flex-wrap:wrap;">
-        <button class="apply-btn duel-pick-btn" type="button" data-fixture="${Number(p.fixtureId)}" data-pick="home" style="margin-top:0; width:auto; padding:7px 12px;">${homeName}勝ち</button>
-        <button class="apply-btn duel-pick-btn" type="button" data-fixture="${Number(p.fixtureId)}" data-pick="draw" style="margin-top:0; width:auto; padding:7px 12px; opacity:.85;">引き分け</button>
-        <button class="apply-btn duel-pick-btn" type="button" data-fixture="${Number(p.fixtureId)}" data-pick="away" style="margin-top:0; width:auto; padding:7px 12px;">${awayName}勝ち</button>
+        <button class="apply-btn duel-pick-btn" type="button" data-fixture="${Number(p.fixtureId)}" data-pick="home" style="margin-top:0; width:auto; padding:7px 12px;"><span>${homeName}勝ち</span></button>
+        <button class="apply-btn duel-pick-btn" type="button" data-fixture="${Number(p.fixtureId)}" data-pick="draw" style="margin-top:0; width:auto; padding:7px 12px; opacity:.85;"><span>引き分け</span></button>
+        <button class="apply-btn duel-pick-btn" type="button" data-fixture="${Number(p.fixtureId)}" data-pick="away" style="margin-top:0; width:auto; padding:7px 12px;"><span>${awayName}勝ち</span></button>
         <button class="ghost-btn duel-skip-btn" type="button" data-fixture="${Number(p.fixtureId)}" style="padding:7px 12px; font-size:12px;">予想せずAIの答えを見る</button>
       </div>
     </div>`;
@@ -15159,8 +15235,8 @@ async function renderTodayPredictionsHero(reuseCached) {
       <div class="${itemCls}">
         ${bestRibbon}${predRankBandHtml(p)}
         <div class="pred-pad">
-          <div class="pred-title"><strong>${homeName} vs ${awayName}</strong>${scoreStr}${predResultBadgeHtml(p)}</div>
-          <div class="pred-meta">${escapeHtml(p.league || "")}${kickoffStr ? " ・ " + kickoffStr : ""}</div>
+          <div class="pred-title"><strong>${predTeamIcon(p, "home")}${homeName} vs ${predTeamIcon(p, "away")}${awayName}</strong>${scoreStr}${predResultBadgeHtml(p)}</div>
+          <div class="pred-meta">${p.league ? VZ.leagueIcon(p.leagueId, p.leagueLogo, "vz-sm") : ""}${escapeHtml(p.league || "")}${kickoffStr ? " ・ " + kickoffStr : ""}</div>
           <div class="pred-pick">🤖 AIの予想: <strong>${escapeHtml(predWinnerLabelJa(p))}</strong>${p.predictedScoreline ? `(最有力スコア ${escapeHtml(p.predictedScoreline)})` : ""}</div>
           ${duelMyPickLineHtml(p)}
           ${predBarHtml(p)}
@@ -15689,7 +15765,7 @@ async function renderDailyReportWidget() {
   const cvLeagueTableHtml = cvLeagueRows.length
     ? `<div style="overflow-x:auto; margin-top:6px;"><table class="cv-league-table" style="border-collapse:collapse; font-size:12px; white-space:nowrap;">
           <tr style="border-bottom:1px solid var(--border);"><th style="text-align:left; padding:3px 10px 3px 0;">リーグ</th><th style="text-align:left; padding:3px 10px;">判定</th><th style="text-align:right; padding:3px 10px;">試合数</th><th style="text-align:right; padding:3px 10px;">LogLoss(現行→候補)</th><th style="text-align:right; padding:3px 0 3px 10px;">的中率(現行→候補)</th></tr>
-          ${cvLeagueRows.map((r) => `<tr style="border-bottom:1px solid var(--border);"><td style="padding:3px 10px 3px 0; white-space:normal; min-width:11em; max-width:11em;">${escapeHtml(String(r.leagueJa))}</td><td style="padding:3px 10px;">${escapeHtml(String(r.verdictJa || "—"))}</td><td style="text-align:right; padding:3px 10px;">${cvCell(r.n)}</td><td style="text-align:right; padding:3px 10px;">${cvCell(r.baseLogLoss)}→${cvCell(r.candLogLoss)}</td><td style="text-align:right; padding:3px 0 3px 10px;">${cvCell(r.baseAccuracyPct, "%")}→${cvCell(r.candAccuracyPct, "%")}</td></tr>`).join("")}
+          ${cvLeagueRows.map((r) => `<tr style="border-bottom:1px solid var(--border);"><td style="padding:3px 10px 3px 0; white-space:normal; min-width:12.8em; max-width:12.8em;"><span class="vz-lgl">${VZ.leagueIcon(r.leagueId, null, "vz-sm")}<span>${escapeHtml(String(r.leagueJa))}</span></span></td><td style="padding:3px 10px;">${escapeHtml(String(r.verdictJa || "—"))}</td><td style="text-align:right; padding:3px 10px;">${cvCell(r.n)}</td><td style="text-align:right; padding:3px 10px;">${cvCell(r.baseLogLoss)}→${cvCell(r.candLogLoss)}</td><td style="text-align:right; padding:3px 0 3px 10px;">${cvCell(r.baseAccuracyPct, "%")}→${cvCell(r.candAccuracyPct, "%")}</td></tr>`).join("")}
         </table></div>
         <div class="value-note" style="margin-top:3px; opacity:.85;">各リーグの数字は、時系列の前向き検証(その試合より前の試合だけで学習したレーティングと重み)で測ったものです。</div>
         ${[mt.cv.n, mt.cv.baseLogLoss, mt.cv.candLogLoss, mt.cv.pooledGain, mt.cv.z].every((v) => v !== null && v !== undefined && v !== "" && Number.isFinite(Number(v))) ? `<div class="value-note" style="opacity:.85;">${escapeHtml(`全体: 検証${mt.cv.n}件・LogLoss ${mt.cv.baseLogLoss}→${mt.cv.candLogLoss}(改善 ${mt.cv.pooledGain}・z=${mt.cv.z})`)}</div>` : ""}`
@@ -16002,7 +16078,7 @@ async function renderDailyDiff() {
   parts.push(`<h3 class="sim-subhead">⚽ 答え合わせできた試合(実際の結果)</h3>`);
   if (p.available && p.items && p.items.length) {
     parts.push(`<div>${p.items.map((m) => `<div class="vz-missrow">
-        <div class="vz-missrow-h"><div><strong>${esc(m.home)} vs ${esc(m.away)}</strong><span class="value-note">${esc(m.league || "")}</span></div>${m.correct ? '<span class="vz-pill vz-good">✅ 当たり</span>' : '<span class="vz-pill vz-weak">❌ 外れ</span>'}</div>
+        <div class="vz-missrow-h"><div><strong>${VZ.teamIcon(m.homeId, null)}${esc(m.home)} vs ${VZ.teamIcon(m.awayId, null)}${esc(m.away)}</strong><span class="value-note">${m.league ? VZ.leagueIcon(m.leagueId, null, "vz-sm") : ""}${esc(m.league || "")}</span></div>${m.correct ? '<span class="vz-pill vz-good">✅ 当たり</span>' : '<span class="vz-pill vz-weak">❌ 外れ</span>'}</div>
         <div class="vz-pa"><div><em>AIの予想</em><strong>${esc(m.predictedWinnerJa)}</strong></div>${VZ.IC.arrow}<div><em>実際の結果</em><strong>${esc(m.actualWinnerJa)}</strong>${m.score ? ` <span class="vz-sc-s">${esc(m.score)}</span>` : ""}</div></div>
       </div>`).join("")}</div>`);
     const dpt = p.accuracyDeltaPt;
@@ -16023,7 +16099,7 @@ async function renderDailyDiff() {
       + `(${pi.delta >= 0 ? "+" : ""}${pi.delta}人)・クラブ ${pi.clubsYesterday} → ${pi.clubsToday}</p>`);
     if (pi.newlySearchable && pi.newlySearchable.length) {
       parts.push(`<div class="chip-row" style="margin-top:4px;">`
-        + pi.newlySearchable.map((x) => `<button type="button" class="chip" data-diff-player="${esc(x.id)}">${esc(x.name)}<span style="opacity:.6;font-size:.85em;margin-left:4px">${esc(teamLabel(x))}</span></button>`).join("")
+        + pi.newlySearchable.map((x) => `<button type="button" class="chip" data-diff-player="${esc(x.id)}">${esc(x.name)}${clubIco(x, "vz-sm vz-ml")}<span style="opacity:.6;font-size:.85em;margin-left:4px">${esc(teamLabel(x))}</span></button>`).join("")
         + `</div><div class="value-note" style="margin-top:4px;">↑ 今日から新しく検索できるようになった選手です(押すと開きます)。</div>`);
     }
   } else {
@@ -16035,7 +16111,7 @@ async function renderDailyDiff() {
   parts.push(`<h3 class="sim-subhead" style="margin-top:14px;">📈 平均評価が動いた選手(実測)</h3>`);
   if (pf.available) {
     const row = (x, dir) => `<li class="vz-li-act"><div><button type="button" class="ps-link" data-diff-player="${esc(x.id)}">${esc(x.name)}</button>
-      <span class="muted" style="font-size:12px">${esc(teamLabel(x))} ${x.from} → ${x.to} <span>(${x.days}日間)</span></span></div>${VZ.pill(dir > 0 ? "up" : "down", (x.delta > 0 ? "+" : "") + x.delta)}</li>`;
+      <span class="muted" style="font-size:12px">${clubIco(x, "vz-sm")}${esc(teamLabel(x))} ${x.from} → ${x.to} <span>(${x.days}日間)</span></span></div>${VZ.pill(dir > 0 ? "up" : "down", (x.delta > 0 ? "+" : "") + x.delta)}</li>`;
     parts.push(`<div class="ps-two">
       <div><div class="value-note" style="font-weight:600;">上がった選手</div>
         ${pf.up.length ? `<ul class="ps-list">${pf.up.map((x) => row(x, 1)).join("")}</ul>` : '<p class="value-note">該当なし</p>'}</div>
@@ -16051,7 +16127,7 @@ async function renderDailyDiff() {
   parts.push(`<h3 class="sim-subhead" style="margin-top:14px;">🔁 クラブ・選手に起きた変化</h3>`);
   if (cc.available) {
     parts.push(`<ul class="ps-list">${cc.items.map((it) => `<li>${esc(it.name || "")}
-      <span class="muted" style="font-size:12px"><span>${esc(teamLabel(it))}</span> — <span>${esc(it.labelJa || "")}</span>: <span>${esc(it.detailJa || "")}</span></span></li>`).join("")}</ul>`);
+      <span class="muted" style="font-size:12px"><span>${clubIco(it, "vz-sm")}${esc(teamLabel(it))}</span> — <span>${esc(it.labelJa || "")}</span>: <span>${esc(it.detailJa || "")}</span></span></li>`).join("")}</ul>`);
   } else {
     parts.push(`<p class="value-note">${esc(cc.reasonJa || "")}</p>`);
   }
@@ -16061,7 +16137,7 @@ async function renderDailyDiff() {
   parts.push(`<h3 class="sim-subhead" style="margin-top:14px;">🧠 AIのクラブ評価が変わったところ(AI自身の言葉)</h3>`);
   if (av.available) {
     parts.push(av.items.map((v) => `<div class="ps-sec" style="margin-bottom:10px;">
-        <div style="font-weight:600;">${esc(teamLabel(v))}</div>
+        <div style="font-weight:600;">${clubIco(v)}${esc(teamLabel(v))}</div>
         <div class="value-note" style="margin-top:2px;"><span style="opacity:.7">昨日まで:</span> ${esc(v.before)}</div>
         <div style="font-size:13px; margin-top:2px;"><span class="muted">今日:</span> <b>${esc(v.after)}</b></div>
         ${v.changeReasonJa ? `<div class="value-note" style="margin-top:2px;">変わった理由: ${esc(v.changeReasonJa)}</div>` : ""}
@@ -16187,6 +16263,31 @@ function uiIsNonJa() { try { return !!(window.appLang && window.appLang !== "ja"
 function teamLabel(x, fallback) {
   const ja = x && x.teamJa, en = x && x.teamEn;
   return (uiIsNonJa() ? (en || ja) : (ja || en)) || fallback || "";
+}
+/** v104.6: クラブの英語名から、クラブの番号を引く(選手の画面)。もとは、選手の画面が最初に読み込むクラブの一覧
+ *  (/api/knowledge/player-facets の clubs[].teamId = サーバーが照合表から引いた、提供元のクラブ番号)。
+ *  まだ読み込んでいない・一覧に無い・番号が分からないクラブは null(印は出ない=名前だけ) */
+let psClubIdSrc = null, psClubIdMap = null;
+function psClubIdOf(teamEn) {
+  if (!teamEn) return null;
+  try {
+    const list = psState.facets && psState.facets.clubs;
+    if (!Array.isArray(list)) return null;
+    if (psClubIdSrc !== list) {
+      const m = new Map();
+      for (const c of list) { if (c && c.teamEn && c.teamId !== null && c.teamId !== undefined && c.teamId !== "") m.set(String(c.teamEn), c.teamId); }
+      psClubIdMap = m; psClubIdSrc = list;
+    }
+    const v = psClubIdMap.get(String(teamEn));
+    return v === undefined ? null : v;
+  } catch (e) { return null; /* 選手の画面の状態がまだ無い(ページの読み込みの途中): 印は出さない */ }
+}
+/** v104.6: クラブ名の前に置く印。x = クラブ名を持つ行({ teamEn, teamJa, teamId? })。行に番号(teamId)があれば、それを使う。
+ *  無ければ、クラブの一覧から英語名で引く。分からなければ何も出さない(名前だけ=これまでの見た目)。cls = 大きさなど(vz-sm = 小さい) */
+function clubIco(x, cls) {
+  if (!x) return "";
+  const id = (x.teamId !== null && x.teamId !== undefined && x.teamId !== "") ? x.teamId : psClubIdOf(x.teamEn);
+  return VZ.teamIcon(id, null, cls);
 }
 // ---- v76(利用者意見調査の還元B): 予想カードの実績リンクに実測値を差し込む ----
 //   renderReflectionsCard がページ読込時に取得する的中率(学習済み大会が主役、
@@ -16356,7 +16457,7 @@ async function renderReflectionsCard() {
       const predTxt = esc(myClubName(it.predictedJa.replace("勝利", "")) + (it.predictedJa.includes("勝利") ? "勝利" : ""));
       const actTxt = esc(myClubName(it.actualJa.replace("勝利", "")) + (it.actualJa.includes("勝利") ? "勝利" : ""));
       return `<div class="vz-missrow">
-        <div class="vz-missrow-h"><div><strong>${home} vs ${away}</strong>${refTag}<span class="value-note">${esc(it.league || "")}${when ? " ・ " + when : ""}</span></div><span class="vz-pill vz-weak">❌ 外れ</span></div>
+        <div class="vz-missrow-h"><div><strong>${VZ.teamIcon(it.homeTeamId, null)}${home} vs ${VZ.teamIcon(it.awayTeamId, null)}${away}</strong>${refTag}<span class="value-note">${it.league ? VZ.leagueIcon(it.leagueId, null, "vz-sm") : ""}${esc(it.league || "")}${when ? " ・ " + when : ""}</span></div><span class="vz-pill vz-weak">❌ 外れ</span></div>
         <div class="vz-pa"><div><em>AIの予想</em><strong>${predTxt}</strong>${it.predictedScoreline ? ` <span class="vz-sc-s">${esc(it.predictedScoreline)}</span>` : ""}</div>${VZ.IC.arrow}<div><em>実際</em><strong>${actTxt}</strong>${it.actualScore ? ` <span class="vz-sc-s">${esc(it.actualScore)}</span>` : ""}</div></div>
         <div class="value-note" style="margin-top:8px;">外した理由(実測データからの機械的な分類):</div>
         ${reasons}
@@ -16457,7 +16558,7 @@ async function renderMyClubCardWith(clubEn) {
     return;
   }
   const parts = [];
-  parts.push(`<h2 style="margin:0 0 4px;">⭐ マイクラブ: ${esc(d.clubJa)}${headBtns}</h2>`);
+  parts.push(`<h2 class="vz-h2-ico" style="margin:0 0 4px;">${VZ.teamIcon(d.teamId, null)}⭐ マイクラブ: ${esc(d.clubJa)}${headBtns}</h2>`);
   // 次の試合
   if (d.nextPrediction) {
     const np = d.nextPrediction;
@@ -16465,7 +16566,7 @@ async function renderMyClubCardWith(clubEn) {
     const when = np.kickoff ? uiFmtDate(new Date(np.kickoff), { timeZone: "Asia/Tokyo", month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit" }) : "";
     parts.push(`<div class="vz-note-box" style="margin:8px 0 0;">
       <div class="value-note">次の試合(日本時間 ${esc(when)})${np.official === false ? ' <span class="smarter-tag smarter-tag-ai">参考(親善など)</span>' : ""}</div>
-      <div style="margin-top:2px;"><strong>${esc(myClubName(np.homeEn))} vs ${esc(myClubName(np.awayEn))}</strong></div>
+      <div style="margin-top:2px;"><strong>${VZ.teamIcon(np.homeTeamId, null)}${esc(myClubName(np.homeEn))} vs ${VZ.teamIcon(np.awayTeamId, null)}${esc(myClubName(np.awayEn))}</strong></div>
       <div style="margin-top:2px;">AIの予想: <strong>${esc(reflClubJa(np.predictedJa.replace("勝利", "")) + (np.predictedJa.includes("勝利") ? "勝利" : ""))}</strong>${np.predictedScoreline ? `(予想スコア ${esc(np.predictedScoreline)})` : ""}</div>
     </div>`);
   } else {
@@ -16488,7 +16589,7 @@ async function renderMyClubCardWith(clubEn) {
     if (rec.last && rec.last.length) {
       parts.push(`<div style="margin-top:4px;">${rec.last.map((r) => {
         const when = r.kickoff ? uiFmtDate(new Date(r.kickoff), { timeZone: "Asia/Tokyo", month: "numeric", day: "numeric" }) : "";
-        return `<div class="value-note" style="margin:2px 0;">${r.correct ? "⭕" : "❌"} <span>${esc(when)}</span> ${esc(myClubName(r.homeEn))} ${r.actualScore ? esc(r.actualScore) : "-"} ${esc(myClubName(r.awayEn))}${r.official === false ? ' <span class="smarter-tag smarter-tag-ai">参考</span>' : ""}</div>`;
+        return `<div class="value-note" style="margin:2px 0;">${r.correct ? "⭕" : "❌"} <span>${esc(when)}</span> ${VZ.teamIcon(r.homeTeamId, null)}${esc(myClubName(r.homeEn))} ${r.actualScore ? esc(r.actualScore) : "-"} ${VZ.teamIcon(r.awayTeamId, null)}${esc(myClubName(r.awayEn))}${r.official === false ? ' <span class="smarter-tag smarter-tag-ai">参考</span>' : ""}</div>`;
       }).join("")}</div>`);
     }
   } else {
@@ -17046,7 +17147,7 @@ function psCard(p) {
   if (p.whyJa && p.whyJa.length) badges.push(...p.whyJa.slice(0, 3).map((w) => `<span class="sd-badge up">${psEsc(w)}</span>`));
   return `<div class="sd-card${selected ? " selected" : ""}" data-id="${psEsc(p.id)}">
     <div class="sd-card-head">
-      ${VZ.avatar(p.photo, "vz-sm")}
+      <span class="vz-avw">${VZ.avatar(p.photo, "vz-sm")}${clubIco(p, "vz-bdg")}</span>
       <div style="min-width:0">
         <button class="sd-name" data-act="psDetail" data-id="${psEsc(p.id)}">${psEsc(p.name || "-")}</button>
         <div><button class="sd-club" data-act="psClub" data-club="${psEsc(p.teamEn || "")}">${psEsc(teamLabel(p, "-"))}</button>
@@ -17172,13 +17273,13 @@ async function psOpenDetail(id, opts) {
   const similar = a.similar && a.similar.available
     ? (a.similar.items || []).map((s) => `<li class="vz-li-act">
         <div><button class="ps-link" data-act="psDetail" data-id="${psEsc(s.id)}">${psEsc(s.name)}</button>
-        <span class="muted" style="font-size:12px">${psEsc(teamLabel(s))} / 近さ ${psEsc(s.distance)}(${s.comparedMetrics}項目で比較)</span></div>
+        <span class="muted" style="font-size:12px">${clubIco(s, "vz-sm")}${psEsc(teamLabel(s))} / 近さ ${psEsc(s.distance)}(${s.comparedMetrics}項目で比較)</span></div>
         <button class="ghost-btn" data-act="psCompareAdd" data-id="${psEsc(s.id)}" data-name="${psEsc(s.name)}">比較に追加</button>
       </li>`)
     : [];
   const fit = a.fitClubs && a.fitClubs.available
     ? (a.fitClubs.items || []).map((c) => `<li>
-        <button class="ps-link" data-act="psClub" data-club="${psEsc(c.teamEn)}">${psEsc(teamLabel(c))}</button>
+        <button class="ps-link" data-act="psClub" data-club="${psEsc(c.teamEn)}">${clubIco(c)}${psEsc(teamLabel(c))}</button>
         <span class="muted" style="font-size:12px">${psEsc(c.noteJa)}</span></li>`)
     : [];
   const transfers = (data.transferHistory && data.transferHistory.available)
@@ -17232,7 +17333,7 @@ async function psOpenDetail(id, opts) {
         <div style="min-width:0;flex:1">
           <h2 style="margin:0">${psEsc(p.name || "-")}</h2>
           <div style="margin-top:2px">
-            <button class="ps-link" data-act="psClub" data-club="${psEsc(p.teamEn || "")}">${psEsc(teamLabel(p, "所属未取得"))}</button>
+            <button class="ps-link" data-act="psClub" data-club="${psEsc(p.teamEn || "")}">${clubIco(p)}${psEsc(teamLabel(p, "所属未取得"))}</button>
           </div>
           <div class="ps-hero-meta"><span>${psEsc(p.positionJa || p.position || "")}</span>${p.detailedPositionJa ? " / <span>" + psEsc(p.detailedPositionJa) + "</span>" : ""}${p.number != null ? " / <span>背番号</span> " + psEsc(p.number) : ""}</div>
         </div>
@@ -17390,7 +17491,7 @@ function psCompareDuoHtml(data, players) {
   const txt = (v, digits) => (v === null || v === undefined || v === "") ? null : (Number.isFinite(Number(v)) && digits !== undefined ? Number(v).toFixed(digits) : String(v));
   const who = (p, i) => `<div${i === 1 ? ' class="vz-r"' : ""}>
       <div class="vz-duo-name"><i class="vz-sw vz-${i === 0 ? "h" : "a"}"></i><button class="ps-link" data-act="psDetail" data-id="${psEsc(p.id)}">${psEsc(p.name)}</button></div>
-      <div class="muted" style="font-size:12px">${psEsc(teamLabel(p))}<br>${psEsc(p.positionJa || p.position || "")}</div>
+      <div class="muted" style="font-size:12px">${clubIco(p, "vz-sm")}${psEsc(teamLabel(p))}<br>${psEsc(p.positionJa || p.position || "")}</div>
       <div class="muted" style="font-size:12px">項目で上回った回数: ${psEsc((data.winCounts || [])[i] != null ? data.winCounts[i] : 0)}</div>
     </div>`;
   const rows = (data.metrics || []).map((m) => {
@@ -17427,7 +17528,7 @@ async function psRunCompare() {
   const players = data.players || [];
   const head = players.map((p, i) => `<th>
       <button class="ps-link" data-act="psDetail" data-id="${psEsc(p.id)}">${psEsc(p.name)}</button>
-      <div class="muted" style="font-weight:400;font-size:12px">${psEsc(teamLabel(p))}<br>${psEsc(p.positionJa || p.position || "")}</div>
+      <div class="muted" style="font-weight:400;font-size:12px">${clubIco(p, "vz-sm")}${psEsc(teamLabel(p))}<br>${psEsc(p.positionJa || p.position || "")}</div>
       <div class="muted" style="font-weight:400;font-size:12px">項目で上回った回数: ${psEsc((data.winCounts || [])[i] != null ? data.winCounts[i] : 0)}</div>
     </th>`).join("");
   const rows = (data.metrics || []).map((m) => `<tr>
@@ -17493,7 +17594,7 @@ async function psOpenClub(clubEn) {
   wrap.innerHTML = `<div class="card ps-detail" style="margin-top:14px">
     <header class="vz-hero vz-hero-ink vz-inset ps-hero">${VZ.pitchDeco()}
       <div class="ps-detail-head">
-        ${VZ.crest(club.teamEn || clubEn, "h", "lg")}
+        ${VZ.crest(club.teamEn || clubEn, "h", "lg", club.teamId, null)}
         <div style="min-width:0;flex:1">
           <h2 style="margin:0">🏟️ ${psEsc(teamLabel(club, clubEn))}</h2>
           <div class="ps-hero-meta"><span>索引にあるこのクラブの選手:</span> <span>${psEsc(data.count)}人</span>${club.rank ? ` / <span>UEFAクラブランキング</span> <span>${psEsc(club.rank)}位</span>` : ""}${club.country ? ` / <span>${psEsc(club.country)}</span>` : ""}</div>
@@ -17583,7 +17684,7 @@ async function psLoadHighlights() {
     const picks = data.picks || [];
     picksEl.innerHTML = picks.length
       ? `<div class="ps-picks">${picks.map((p) => `<button type="button" class="ps-pick" data-act="psDetail" data-id="${psEsc(p.id)}">
-            ${VZ.avatar(p.photo, "vz-sm")}
+            <span class="vz-avw">${VZ.avatar(p.photo, "vz-sm")}${clubIco(p, "vz-bdg")}</span>
             <span class="nm">${psEsc(p.name)}</span>
             <span class="sub">${psEsc(teamLabel(p))}</span>
             <span class="kind">${psEsc(p.kindJa || "")}</span>

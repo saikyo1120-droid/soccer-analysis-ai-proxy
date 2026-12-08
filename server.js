@@ -2155,6 +2155,8 @@ async function getOrLogPrediction(fixtureId, meta, opts) {
 
     const record = {
       fixtureId, league: meta.league || null, home: meta.homeName || null, away: meta.awayName || null,
+      leagueId: leagueIdOrNull(meta.leagueId), // v104.5: 大会の番号(印を出すため。これより前の記録には無い)
+      homeId: teamIdOrNull(meta.homeId), awayId: teamIdOrNull(meta.awayId), // v104.6: クラブの番号(印を出すため。これより前の記録には無い)
       kickoff: meta.kickoff || null, homePct, drawPct, awayPct, predictedWinner,
       loggedAt: new Date().toISOString(), resolved: false, actualWinner: null, correct: null, resolvedAt: null,
     };
@@ -2373,6 +2375,7 @@ async function handleDailyDiff() {
   const idx = await loadPlayerIndex(false).catch(() => null);
   const rows = (idx && idx.rows) || [];
   const C = playerSearch.COL;
+  const clubIdOf = await loadClubIdByName(); // v104.6: クラブの英語名 → 番号(クラブ名の前に印を出すため。分からなければ null)
 
   /* ---- ① 答え合わせできた試合(実際のスコアつき) ---- */
   const recentRaw = (await upstashCmd(["LRANGE", "pred:recent", "-40", "-1"]).catch(() => [])) || [];
@@ -2384,6 +2387,8 @@ async function handleDailyDiff() {
     .slice(0, 8)
     .map((r) => ({
       home: r.home, away: r.away, league: r.league,
+      leagueId: leagueIdOrNull(r.leagueId), // v104.5: 大会の番号(v104.5 より前の記録は null)
+      homeId: teamIdOrNull(r.homeId), awayId: teamIdOrNull(r.awayId), // v104.6: クラブの番号(v104.6 より前の記録は null)
       kickoff: r.kickoff, resolvedAt: r.resolvedAt,
       score: (r.homeGoals !== undefined && r.awayGoals !== undefined && r.homeGoals !== null)
         ? `${r.homeGoals}-${r.awayGoals}` : null,
@@ -2411,7 +2416,7 @@ async function handleDailyDiff() {
   const prevIds = new Set((yesterday && yesterday.playerIds) || []);
   const newlySearchable = prevIds.size
     ? rows.filter((r) => !prevIds.has(Number(r[C.id]))).slice(0, 12)
-      .map((r) => ({ id: r[C.id], name: r[C.name], teamJa: r[C.teamJa] || r[C.teamEn], teamEn: r[C.teamEn] || null })) // teamEn: 日本語以外の画面用(v104.1 総点検)
+      .map((r) => ({ id: r[C.id], name: r[C.name], teamJa: r[C.teamJa] || r[C.teamEn], teamEn: r[C.teamEn] || null, teamId: clubIdOf(r[C.teamEn]) })) // teamEn: 日本語以外の画面用(v104.1 総点検)・teamId: クラブの印(v104.6)
     : [];
   const playerIndexDiff = {
     countToday: today.playerIndexCount,
@@ -2429,6 +2434,7 @@ async function handleDailyDiff() {
     .filter((x) => x.g && x.g.measurable && Math.abs(x.g.delta) >= 0.05);
   const toItem = (x) => ({
     id: x.row[C.id], name: x.row[C.name], teamJa: x.row[C.teamJa] || x.row[C.teamEn], teamEn: x.row[C.teamEn] || null,
+    teamId: clubIdOf(x.row[C.teamEn]), // v104.6
     from: x.g.baseRating, to: x.g.currentRating, delta: x.g.delta, days: x.g.days,
   });
   const playerForm = {
@@ -2451,6 +2457,7 @@ async function handleDailyDiff() {
     .slice(0, 10)
     .map((it) => ({
       type: it.type, name: it.name, teamJa: it.teamJa || it.teamEn, teamEn: it.teamEn || null,
+      teamId: clubIdOf(it.teamEn), // v104.6
       labelJa: it.labelJa, detailJa: it.detailJa, at: it.at,
     }));
   const clubChanges = {
@@ -2480,6 +2487,7 @@ async function handleDailyDiff() {
       if (!changedAt || new Date(changedAt).getTime() < viewSince) continue;
       viewChanges.push({
         teamJa: team.nameJa, teamEn: team.nameEn,
+        teamId: clubIdOf(team.nameEn), // v104.6
         before: prev.statement, after: cur.statement,
         changeReasonJa: prev.changeReason || cur.changeReason || null,
         changedAt,
@@ -3130,10 +3138,11 @@ async function handleFixturesToday(query, opts) {
         venue: f.fixture.venue ? f.fixture.venue.name : null,
         league: f.league ? f.league.name : null,
         leagueId: (f.league && Number.isFinite(Number(f.league.id))) ? Number(f.league.id) : null, // v98
+        leagueLogo: leagueLogoOf(f.league), // v104.5: 大会の印(提供元の URL。無ければ null)
         country: f.league ? f.league.country : null,
         // v98: teamId を添える(試合カードの知識照合・動的クラブの候補記録に使う。名前の推測をしない)
-        home: { id: f.teams.home.id ?? null, name: f.teams.home.name, logo: f.teams.home.logo, winner: f.teams.home.winner },
-        away: { id: f.teams.away.id ?? null, name: f.teams.away.name, logo: f.teams.away.logo, winner: f.teams.away.winner },
+        home: { id: f.teams.home.id ?? null, name: f.teams.home.name, logo: teamLogoOf(f.teams.home), winner: f.teams.home.winner }, // v104.6: 印の URL は形を確かめて通す
+        away: { id: f.teams.away.id ?? null, name: f.teams.away.name, logo: teamLogoOf(f.teams.away), winner: f.teams.away.winner },
         score: f.goals ? { home: f.goals.home, away: f.goals.away } : null,
       }));
     // 利用者目線ラウンドで発見した欠陥の修正:
@@ -3206,6 +3215,36 @@ async function handleFixturesToday(query, opts) {
  * (ライブ+これからだけで枠を超える日は理論上あり得るが、その場合も
  *  omittedCountで正直に開示される)。
  */
+// ---- v104.5(2026年12月3日・利用者の依頼「各リーグにそのリーグのアイコンを」): 大会の印 ----
+//   API-Football は、試合の応答に league.logo(その大会の印の画像の URL)を入れて返す。これまでは画面に渡していなかった。
+//   画面は <img> でその URL を表示するだけ(画像そのものは、このサーバーにもリポジトリにも置かない)。
+//   通すのは、提供元の画像置き場(media.api-sports.io)にある「大会の印」の URL だけ(それ以外の文字は null にして、画面に渡さない)。
+//   画面は、URL が無いときは大会の番号(leagueId)から同じ置き場の URL を作り、それも読めなければ共通の形を出す。
+const LEAGUE_LOGO_RE = /^https:\/\/media(?:-\d+)?\.api-sports\.io\/football\/leagues\/\d{1,7}\.(?:png|svg)$/;
+function leagueLogoOf(league) {
+  const u = league && typeof league.logo === "string" ? league.logo.trim() : "";
+  return LEAGUE_LOGO_RE.test(u) ? u : null;
+}
+/** 大会の番号を、正の整数か null にそろえる(保存済みの記録の値は、数字の文字列のこともある) */
+function leagueIdOrNull(v) {
+  if (v === null || v === undefined || v === "") return null;
+  const n = Number(v);
+  return Number.isInteger(n) && n > 0 ? n : null;
+}
+// ---- v104.6(2026年12月3日・利用者の依頼「これにプラスでクラブチームのアイコンも」): クラブの印 ----
+//   API-Football は、試合の応答に teams.home.logo / teams.away.logo(クラブの印の画像の URL)を入れて返す。
+//   試合の一覧では v98 から画面に渡していたが(画面は使っていなかった)、形を確かめていなかった。大会の印と同じく、
+//   提供元の画像置き場(media.api-sports.io)にある「クラブの印」の URL だけを通す(それ以外は null)。
+//   記録から作る応答(反省・マイクラブなど)には、クラブの番号を足す。画面は、番号から同じ置き場の URL を作る。
+//   画像そのものは、このサーバーにもリポジトリにも置かない(見る人のブラウザが、提供元から直接読む)。
+const TEAM_LOGO_RE = /^https:\/\/media(?:-\d+)?\.api-sports\.io\/football\/teams\/\d{1,8}\.(?:png|svg)$/;
+function teamLogoOf(team) {
+  const u = team && typeof team.logo === "string" ? team.logo.trim() : "";
+  return TEAM_LOGO_RE.test(u) ? u : null;
+}
+/** クラブの番号を、正の整数か null にそろえる(大会の番号と同じ決まり) */
+const teamIdOrNull = leagueIdOrNull;
+
 function prioritizeFixturesForDisplay(fixtures, cap) {
   const live = [], upcoming = [], finished = [];
   for (const f of fixtures || []) {
@@ -3375,6 +3414,8 @@ function buildTodayPredictionEntry(fixture, record, calibrationMap, contentModel
     similarPastJa: record.similarPastJa || null,
     fixtureId: fixture.id,
     league: fixture.league || record.league || null,
+    leagueId: leagueIdOrNull(fixture.leagueId) ?? leagueIdOrNull(record.leagueId), // v104.5: 大会の番号(印を出すため)
+    leagueLogo: (typeof fixture.leagueLogo === "string" && LEAGUE_LOGO_RE.test(fixture.leagueLogo)) ? fixture.leagueLogo : null, // v104.5
     country: fixture.country || null,
     kickoff: fixture.date || record.kickoff || null,
     status: fixture.status || null,
@@ -3593,7 +3634,7 @@ async function handlePredictionsToday() {
       upcomingPredictions = selectUpcomingPredictionRecords(recs, Date.now())
         .map((r) => buildTodayPredictionEntry({
           id: r.fixtureId, date: r.kickoff, status: "NS", league: r.league || null,
-          home: { name: r.homeTeamEn }, away: { name: r.awayTeamEn }, score: null,
+          home: { id: teamIdOrNull(r.homeTeamId), name: r.homeTeamEn }, away: { id: teamIdOrNull(r.awayTeamId), name: r.awayTeamEn }, score: null, // v104.6: クラブの番号(印を出すため)
         }, r, calibrationMap, contentModelForToday, tierModelForToday))
         .filter(Boolean);
     } catch (e) {
@@ -3827,8 +3868,9 @@ async function handleFixtureAnalysis(query) {
         venue: entry.fixture.venue ? entry.fixture.venue.name : null,
         league: entry.league ? entry.league.name : null,
         leagueId: (entry.league && Number.isFinite(Number(entry.league.id))) ? Number(entry.league.id) : null, // v98
-        home: { id: entry.teams.home.id ?? null, name: entry.teams.home.name, logo: entry.teams.home.logo },
-        away: { id: entry.teams.away.id ?? null, name: entry.teams.away.name, logo: entry.teams.away.logo },
+        leagueLogo: leagueLogoOf(entry.league), // v104.5: 大会の印
+        home: { id: entry.teams.home.id ?? null, name: entry.teams.home.name, logo: teamLogoOf(entry.teams.home) }, // v104.6
+        away: { id: entry.teams.away.id ?? null, name: entry.teams.away.name, logo: teamLogoOf(entry.teams.away) },
         score: entry.goals ? { home: entry.goals.home, away: entry.goals.away } : null,
       },
     };
@@ -3887,8 +3929,10 @@ async function handleFixtureAnalysis(query) {
       // AI's prediction was correct (see "AI予測の「本物の記録」システム" above).
       const aiPrediction = await getOrLogPrediction(entry.fixture.id, {
         league: entry.league ? entry.league.name : null,
+        leagueId: entry.league ? entry.league.id : null, // v104.5
         homeName: entry.teams.home.name,
         awayName: entry.teams.away.name,
+        homeId: entry.teams.home.id ?? null, awayId: entry.teams.away.id ?? null, // v104.6
         kickoff: entry.fixture.date,
       });
       const payload = {
@@ -4431,8 +4475,10 @@ async function handleAutoCollectPredictions(opts) {
       attempted++;
       const rec = await getOrLogPrediction(f.id, {
         league: f.league || null,
+        leagueId: f.leagueId ?? null, // v104.5
         homeName: f.home ? f.home.name : null,
         awayName: f.away ? f.away.name : null,
+        homeId: f.home ? (f.home.id ?? null) : null, awayId: f.away ? (f.away.id ?? null) : null, // v104.6
         kickoff: f.date,
       }, { jobCall: true });
       if (rec) logged++;
@@ -5331,6 +5377,45 @@ const teamKnowledge = createTeamKnowledge({
 function isStaticUniverseTeam(teamId, name) {
   try { teamKnowledge.ensureMap(false).catch(() => {}); } catch (e) { /* noop */ }
   return teamKnowledge.isStaticTeamSync(teamId, name);
+}
+// ---- v104.6(クラブの印): クラブの英語名から、提供元(API-Football)のクラブ番号を引く ----
+//   選手の画面・「きのうからの変化」は、クラブを名前(このアプリの英語表記)でしか持っていない。印を出すには番号が要るので、
+//   照合表(kb:universe:teammap = 固定名簿 + 毎日の収集が「その番号で実際に集めた」と確かめた動的クラブ)から引く。
+//   ・名前は完全一致だけ(似た名前の別クラブの印を出さない)。照合表は「1つの名前に1つの番号」しか載せていない(teamKnowledge の作り方)。
+//     それでも同じ名前に別の番号が見つかったら、その名前は引かない(どちらの印も出さない)。
+//   ・まだ確かめられていない動的クラブ・照合表に無い名前は null(印は出ない=名前だけ)。
+//   ・照合表は teamKnowledge が6時間ごとに作り直す(ここが保存先を読むのは、そのときだけ)。読めなければ、前の表のまま(無ければ、全部 null)。
+//   ・作り直しが遅いとき(保存先の調子が悪いとき)は、1.5秒で待つのをやめて、前の表で答える(印のために、応答を遅らせない。作り直しは裏で続く)。
+const CLUB_ID_LOOKUP_WAIT_MS = 1500;
+function buildClubIdByName(byTeamId) {
+  const m = new Map();
+  if (!byTeamId || typeof byTeamId.values !== "function") return m;
+  for (const e of byTeamId.values()) {
+    if (!e || typeof e.nameEn !== "string" || !e.nameEn || e.unverified) continue;
+    const id = teamIdOrNull(e.teamId);
+    if (id === null) continue;
+    if (m.has(e.nameEn)) { if (m.get(e.nameEn) !== id) m.set(e.nameEn, null); continue; }
+    m.set(e.nameEn, id);
+  }
+  return m;
+}
+const clubIdByNameState = { src: null, map: new Map() };
+/** @returns {Promise<(nameEn: string) => (number|null)>} クラブの英語名 → 番号(分からなければ null)を引く関数 */
+async function loadClubIdByName() {
+  let byId = null, timer = null;
+  try {
+    const late = new Promise((resolve) => { timer = setTimeout(() => resolve(null), CLUB_ID_LOOKUP_WAIT_MS); if (timer && typeof timer.unref === "function") timer.unref(); });
+    byId = await Promise.race([teamKnowledge.ensureMap(false), late]);
+  } catch (e) { console.warn("[club-id] team_map_failed:", (e && (e.code || e.message)) || e); }
+  finally { if (timer) clearTimeout(timer); }
+  if (byId && byId !== clubIdByNameState.src) {
+    // 作り直した表が空(保存先を読めなかったときの形)で、前の表に中身があるなら、前の表を使い続ける(クラブが一度に全部消えることはない)
+    const next = buildClubIdByName(byId);
+    if (next.size > 0 || clubIdByNameState.map.size === 0) clubIdByNameState.map = next;
+    clubIdByNameState.src = byId;
+  }
+  const m = clubIdByNameState.map;
+  return (nameEn) => { const v = typeof nameEn === "string" ? m.get(nameEn) : undefined; return v === undefined ? null : v; };
 }
 
 // ============================================================================
@@ -9605,6 +9690,7 @@ async function handleHttpRequest(req, res) {
               .map((r) => ({
                 kickoff: r.kickoff || null,
                 homeEn: r.homeTeamEn || null, awayEn: r.awayTeamEn || null,
+                homeTeamId: teamIdOrNull(r.homeTeamId), awayTeamId: teamIdOrNull(r.awayTeamId), // v104.6
                 predictedJa: r.predictedWinner === "home" ? `${r.homeTeamEn || "ホーム"}勝利` : r.predictedWinner === "away" ? `${r.awayTeamEn || "アウェイ"}勝利` : "引き分け",
                 actualScore: (r.actualScore && Number.isFinite(Number(r.actualScore.home))) ? `${r.actualScore.home}-${r.actualScore.away}` : null,
                 correct: r.correct === true,
@@ -9620,6 +9706,7 @@ async function handleHttpRequest(req, res) {
             const nextPrediction = nx ? {
               kickoff: nx.kickoff,
               homeEn: nx.homeTeamEn || null, awayEn: nx.awayTeamEn || null,
+              homeTeamId: teamIdOrNull(nx.homeTeamId), awayTeamId: teamIdOrNull(nx.awayTeamId), // v104.6
               predictedJa: nx.predictedWinner === "home" ? `${nx.homeTeamEn || "ホーム"}勝利` : nx.predictedWinner === "away" ? `${nx.awayTeamEn || "アウェイ"}勝利` : "引き分け",
               predictedScoreline: (nx.predictedScoreline && (scorelineOutcome(nx.predictedScoreline) === nx.predictedWinner)) ? nx.predictedScoreline : null,
               official: nx.official !== undefined ? nx.official !== false : classifyFixtureOfficial(nx.league, nx.homeTeamEn, nx.awayTeamEn).official,
@@ -9647,6 +9734,7 @@ async function handleHttpRequest(req, res) {
             csBody = {
               ok: true, available: true,
               clubEn: club.nameEn, clubJa: club.nameJa, country: club.country, rank: club.rank,
+              teamId: teamIdOrNull(clubTeamId), // v104.6: このクラブの番号(保存済みの照合表から。分からなければ null = 印は出さない)
               record: {
                 n: mine.length, hits: hits.length,
                 hitRatePct: mine.length ? Math.round((hits.length / mine.length) * 1000) / 10 : null,
@@ -9734,6 +9822,8 @@ async function handleHttpRequest(req, res) {
                 referenceJa: clsOfficial ? null
                   : (r.officialReasonJa || classifyFixtureOfficial(r.league, r.homeTeamEn, r.awayTeamEn).reasonJa || "参考扱いの試合です"),
                 homeEn: r.homeTeamEn || null, awayEn: r.awayTeamEn || null, league: r.league || null,
+                leagueId: leagueIdOrNull(r.leagueId), // v104.5: 大会の番号(印を出すため)
+                homeTeamId: teamIdOrNull(r.homeTeamId), awayTeamId: teamIdOrNull(r.awayTeamId), // v104.6: クラブの番号(印を出すため。v98 より前の記録は null)
                 kickoff: r.kickoff || null, resolvedAt: r.resolvedAt || null,
                 predictedJa: r.predictedWinner === "home" ? `${r.homeTeamEn || "ホーム"}勝利` : r.predictedWinner === "away" ? `${r.awayTeamEn || "アウェイ"}勝利` : "引き分け",
                 // 2026年8月18日: 修正前に保存された記録には、予想勝敗と矛盾する
@@ -10755,6 +10845,9 @@ async function handleHttpRequest(req, res) {
             clubs.push({ teamEn: c.teamEn, teamJa: c.teamJa, country: null, leagueId: c.leagueId, rank: null, playerCount: c.count, noteJa: null });
           }
         }
+        // v104.6: クラブの番号(選手の画面で、クラブ名の前に印を出すため)。画面は、この一覧から英語名で引く。分からないクラブは null(印は出ない)
+        const facetClubIdOf = await loadClubIdByName();
+        for (const c of clubs) c.teamId = facetClubIdOf(c.teamEn);
         const body = {
           ok: true,
           available: state.rows.length > 0,
@@ -10966,11 +11059,13 @@ async function handleHttpRequest(req, res) {
           if (list.length) byPosition[code] = list;
         }
         const unknownPos = sorted.filter((r) => !playerSearch.BROAD_POSITIONS.includes(r[playerSearch.COL.position])).map(playerSearch.fromIndexRow);
+        // v104.6: このクラブの番号(印を出すため)。照合表から、英語名で引く。分からないときは null(印は頭文字の丸のまま)
+        const clubPageTeamId = (await loadClubIdByName())(teamEn);
         const body = {
           ok: true,
           available: state.rows.length > 0,
           reasonJa: state.rows.length ? null : (state.reasonJa || "索引がまだ作られていません。"),
-          club: target ? { teamEn: target.nameEn, teamJa: target.nameJa, country: target.country, leagueId: target.leagueId, rank: target.rank } : { teamEn, teamJa: null },
+          club: target ? { teamEn: target.nameEn, teamJa: target.nameJa, country: target.country, leagueId: target.leagueId, rank: target.rank, teamId: clubPageTeamId } : { teamEn, teamJa: null, teamId: clubPageTeamId },
           count: sorted.length,
           players: sorted.map(playerSearch.fromIndexRow),
           byPosition,
@@ -11747,6 +11842,10 @@ module.exports = {
     },
     llmDeepDiagInfo: () => ({ runsToday: llmDeepDiagState.runsToday, maxPerDay: LLM_DEEP_DIAG_MAX_PER_DAY, day: llmDeepDiagState.day }),
   },
+  // v104.5: 大会の印(リーグのアイコン)の検証用(本番では誰も呼ばない)
+  __v1045ForTest: { leagueLogoOf, leagueIdOrNull, LEAGUE_LOGO_RE },
+  // v104.6: クラブの印(クラブチームのアイコン)の検証用(本番では誰も呼ばない)
+  __v1046ForTest: { teamLogoOf, teamIdOrNull, TEAM_LOGO_RE, buildClubIdByName, loadClubIdByName, CLUB_ID_LOOKUP_WAIT_MS },
   // v104: 会話の改良と試合内容の予測の検証用(本番では誰も呼ばない)
   __v104ForTest: {
     handleDiscuss, buildDiscussSystemPrompt, parseDiscussOutputForMode, sanitizeDiscussHistory, sanitizeDiscussProfile,

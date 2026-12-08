@@ -868,9 +868,9 @@ t("E5 「アプリを開く」の行き先: 日本語のページは「/」、�
 
 // ============ F. 画面・サービスワーカー・マニフェスト ============
 console.log(" F. 画面・サービスワーカー・マニフェスト・サーバー");
-t("F1 サービスワーカー: 版 v1044・言語パックを控える・サーバーが失敗を返したら控えを使う", () => {
+t("F1 サービスワーカー: 版 v1044 以上・言語パックを控える・サーバーが失敗を返したら控えを使う", () => {
   const sw = fs.readFileSync(findUp("sw.js"), "utf8");
-  assert.ok(sw.includes('CACHE_NAME = "soccer-ai-shell-v1044"'));
+  assert.ok(/CACHE_NAME = "soccer-ai-shell-v104[4-9]"/.test(sw), sw.slice(0, 600)); // v104.5 で画面を更新したので版を進めた(1044 以上)
   assert.ok(/PACK_RE\s*=/.test(sw) && sw.includes("isPack && fresh && !fresh.ok"));
 });
 t("F2 マニフェスト(ホーム画面に追加したときの名前): 3言語ぶんがあり、画面は選んだ言語のものに差し替える", () => {
@@ -952,8 +952,17 @@ t("F8 とてもせまい画面(幅 359px 以下)の崩れ: スペイン語の札
   const m2 = /@media \(max-width: 520px\) \{[\s\S]*?\n  \}/.exec(HTML);
   assert.ok(m2 && m2[0].includes('html[lang="en"] .rank-band, html[lang="es"] .rank-band { grid-template-areas: "letter cap conf" "label label label" "why why why"; }'), "スマホの幅で、ランクの名前を下の行に出す決まりが無い");
   assert.ok(HTML.indexOf("@media (max-width: 520px)") < HTML.indexOf("@media (max-width: 380px) {\n    /* 幅の狭い画面: ランクの名前"), "幅 380px 以下の決まりより前に置く(あとの決まりが勝つ)");
-  // 英語・スペイン語: 見出しとして出す言葉(ランクの呼び名・対決のボタン)は、頭の1字を大文字に(文字そのものは変えない)
-  assert.ok(HTML.includes('html[lang="en"] .duel-pick-btn::first-letter, html[lang="es"] .duel-pick-btn::first-letter { text-transform: uppercase; }'));
+  // 英語・スペイン語: 見出しとして出す言葉(ランクの呼び名・対決のボタン)は、頭の1字を大文字に(文字そのものは変えない)。
+  //   v104.5: 対決のボタンは、中の <span> に当てる。スマホの幅では button が inline-flex になり、::first-letter は flex の入れ物そのものには付かない
+  //   (v104.4 の決まりは、パソコンの幅でしか効いていなかった。スペイン語・幅390px の写真で「victoria de Sassuolo」が小文字のままだった)
+  assert.ok(HTML.includes('html[lang="en"] .rank-band .rank-label::first-letter, html[lang="es"] .rank-band .rank-label::first-letter,'), "ランクの呼び名の頭の字の決まりが無い");
+  assert.ok(HTML.includes('html[lang="en"] .duel-pick-btn > span::first-letter, html[lang="es"] .duel-pick-btn > span::first-letter { text-transform: uppercase; }'), "対決のボタンの頭の字の決まりが無い");
+  assert.ok(HTML.includes(".duel-pick-btn > span { display: inline-block; }"), "中の <span> がブロックとして扱われない(::first-letter が付かない)");
+  assert.ok(!/\.duel-pick-btn::first-letter/.test(HTML), "flex の入れ物(ボタンそのもの)に ::first-letter を当てている");
+  const duelRow = fnSource("duelPickRowHtml");
+  for (const pick of ["home", "draw", "away"]) assert.ok(new RegExp('data-pick="' + pick + '"[^>]*><span>[^<]+</span></button>').test(duelRow), pick + ": ボタンの文字を <span> で包んでいない");
+  // スマホの幅では、ボタンは inline-flex(押しやすい大きさにする決まり)。この決まりがあるかぎり、ボタンそのものへの ::first-letter は効かない
+  assert.ok(/@media \(max-width: 760px\) \{[\s\S]{0,400}?button \{ display: inline-flex;/.test(HTML), "スマホの幅のボタンの決まりが変わった(頭の字の当て方を見直すこと)");
 });
 
 // ============ G. いろいろな欄の実例 ============
@@ -991,7 +1000,7 @@ t("F9 日付の書き方: 英語は「Dec 6」「Dec 6, 21:05」、スペイン�
   assert.deepStrictEqual(left.map((l) => l.trim().slice(0, 80)), []);
   assert.ok((MAIN_SRC.match(/uiFmtDate\(/g) || []).length >= 15, "uiFmtDate を使う所が減っている");
   // 月の名前になっても続きの文が訳されるように、日付は別の要素にしてある
-  for (const need of ['<span>${esc(when)}</span> ${esc(match)} — <span>AI予想</span>', '<span>${esc(when)}</span> ${esc(myClubName(r.homeEn))}', '<span>${e.at ? uiFmtDate(new Date(e.at), { month: "numeric", day: "numeric" }) : ""}</span> [${escapeHtml(e.type || "")}]']) assert.ok(MAIN_SRC.includes(need), "日付が別の要素になっていない: " + need);
+  for (const need of ['<span>${esc(when)}</span> ${esc(match)} — <span>AI予想</span>', '<span>${esc(when)}</span> ${VZ.teamIcon(r.homeTeamId, null)}${esc(myClubName(r.homeEn))}', '<span>${e.at ? uiFmtDate(new Date(e.at), { month: "numeric", day: "numeric" }) : ""}</span> [${escapeHtml(e.type || "")}]']) assert.ok(MAIN_SRC.includes(need), "日付が別の要素になっていない: " + need);
   assertTranslated("エヴァートン vs マンチェスター・シティ —");
   assertTranslated("レアル・マドリード 3-1 アスレティック・ビルバオ");
   assertTranslated("[change] 学習計画の優先クラブ数(上限)を5→6へ変更(3日後に効果測定)", [5, 6, 3]);

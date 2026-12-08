@@ -329,7 +329,8 @@ function tokens(blockStart) {
     assert.ok(h.includes('<header class="vz-hero vz-hero-match vz-inset">') && /<div class="vz-vs-mid"><b>1 - 0<\/b><span>30分経過<\/span><\/div>/.test(h));
     assert.ok(h.includes("LIVE") && h.includes("まだ結果は確定していません") && !h.includes("何が勝敗を分けたか"));
     assert.ok(h.includes("Man &lt;City&gt;") && !h.includes("Man <City>") && !h.includes("Rodri<i>"));
-    assert.ok(/<span class="vz-hpill">Premier League<\/span><span>Old Trafford<\/span>/.test(h));
+    // v104.5: 大会の名前の札の頭に、大会の印が付く(大会の番号が無い試合は、共通の形だけ=画像は出さない)
+    assert.ok(/<span class="vz-hpill"><span class="vz-lgi vz-sm" aria-hidden="true"><svg[^>]*>.*?<\/svg><\/span>Premier League<\/span><span>Old Trafford<\/span>/.test(h), h.slice(h.indexOf("vz-match-meta"), h.indexOf("vz-match-meta") + 700));
     // 選手の行: 得点などは言葉で。評価は札。評価の無い選手は「-」
     assert.ok(h.includes("<span>1得点</span>") && h.includes("🟨×1") && !h.includes("0アシスト") && /vz-rate vz-fine">7\.2</.test(h) && /vz-rate vz-na">-</.test(h));
   });
