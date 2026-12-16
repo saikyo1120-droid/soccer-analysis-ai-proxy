@@ -315,7 +315,9 @@ test("★第4次監査: 定期実行(auto-collect)も jobCall として扱い、
 
 test("★第4次監査: 両チームの順位を別々のリーグIDで取得する(standingsDiffの歪み防止)", () => {
   const src = fs.readFileSync(path.join(ROOT, "server", "learning", "dailyJob.js"), "utf8");
-  assert.ok(/fetchStandingsFeature\(inferLeagueIdFromFixtures\(awayForm/.test(src),
+  // v105.1: リーグの決め方を learning/leagueRule.js に移した(リーグ戦は両チームともその試合のリーグ・それ以外はそれぞれの国内リーグ)。
+  //   「アウェイの順位を、ホームのリーグで引かない」という元の約束は同じ(アウェイはアウェイのリーグ・シーズンで引く)。
+  assert.ok(/fetchStandingsFeature\(awayLeagueId, awaySeason, awayTeamId, callApiFootball\)/.test(src) && src.includes("const awayLeagueId = lgPick.away;"),
     "アウェイチームの順位を、そのチームのリーグから取得していない(0扱いになり差が誇張される)");
 });
 

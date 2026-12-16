@@ -548,7 +548,10 @@ const t = async (name, fn) => { try { await fn(); pass++; console.log("  ✓ " +
       guardRecords: [], chooseDrawBand: () => ({ chosen: DRAW, detail: { chosen: DRAW, default: DRAW } }), drawBandDefault: DRAW, onStep: () => {},
     });
     // v103: drawStep(リーグ群別の引き分けの調整の結果)と ungated(挑戦者モデルに渡す、関門に関わらない重み)が増えた。どちらも小さな値だけ
-    assert.deepStrictEqual(Object.keys(step).sort(), ["candidateFormDetail", "candidateWeights", "corpusCv", "cvLeagueTableJa", "decision", "drawBandChosen", "drawBandDetail", "drawStep", "gradFit", "newEval", "oldEval", "ownGuard", "ungated"]);
+    // v105: aCheck(自社の記録で採用した重みを、過去試合でも確かめた結果)と baseUsed(その確認のあとの土台の重み)が増えた。どちらも小さな値だけ
+    assert.deepStrictEqual(Object.keys(step).sort(), ["aCheck", "baseUsed", "candidateFormDetail", "candidateWeights", "corpusCv", "cvLeagueTableJa", "decision", "drawBandChosen", "drawBandDetail", "drawStep", "gradFit", "newEval", "oldEval", "ownGuard", "ungated"]);
+    assert.ok(step.aCheck === null || typeof step.aCheck.checked === "boolean", "aCheck の形が違う");
+    assert.ok(step.baseUsed && typeof step.baseUsed === "object" && Object.keys(step.baseUsed).length < 200, "baseUsed は重みの表(小さい)");
     assert.ok(step.ungated === null || (step.ungated && typeof step.ungated.weights === "object" && Array.isArray(step.ungated.keys)), "ungated の形が違う");
     assert.ok(step.drawStep === null || typeof step.drawStep.ran === "boolean", "drawStep の形が違う");
     const size = JSON.stringify(step).length;

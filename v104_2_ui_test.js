@@ -428,7 +428,7 @@ const tier = (rank, extra) => ({ rank, labelJa: { S: "確信", A: "有力", B: "
   });
   await t("sw.js の版を進めた(古い画面が端末に残らないように)", () => {
     const sw = fs.readFileSync(path.join(SERVER_DIR, "sw.js"), "utf8");
-    assert.ok(/CACHE_NAME = "soccer-ai-shell-v104[2-9]"/.test(sw), sw.slice(0, 600)); // v104.3 で画面を更新したので版を進めた(1042 以上)
+    const swm2 = /CACHE_NAME = "soccer-ai-shell-v(\d+)"/.exec(sw); assert.ok(swm2 && Number(swm2[1]) >= 1042, sw.slice(0, 600)); // v104.3 で画面を更新したので版を進めた(1042 以上。v105 で 1050 になったので数で比べる)
   });
 
   console.log("■ 9. 写真を見直して直した細かな点(「もっと見る」の並び・狭い画面のはみ出し・「賢くなったか」の見出し)");

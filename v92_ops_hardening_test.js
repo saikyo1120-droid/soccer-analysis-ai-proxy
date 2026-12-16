@@ -270,9 +270,13 @@ function seedClubs(m, n) {
     assert.ok(/not an all-time total/.test(rows[1]), "英語訳に「累計ではない」が無い");
     // 表示位置: 見出し(学習した大会/公式戦の的中率)の直後・スコア一致の前
     // v104.3: 見出しは「ラベル」と「大きな数字」を分けて描く形になった(順番 = 見出し → 開示行 → スコア一致 は変えていない)
-    const iHead = html.indexOf('<div class="vz-fig-label"><span>${lsHead ? "学習した大会の的中率(勝敗)" : "公式戦の的中率(勝敗)"}</span></div>');
+    // v103.1: 見出しのラベルは learnedHead(直近30日の集計があればその範囲、無ければ従来どおり lsHead)で決め、30日のときは「・直近30日」を添える。
+    //   開示行は「30日の集計があればその期間の文、無ければ従来の窓の文(off.windowNoteJa)」。順番(見出し → 開示行 → スコア一致)は変えていない
+    assert.ok(html.includes('const learnedHead = h30 ? h30.scope === "learned" : !!lsHead;'), "30日の集計が無いときの見出しのラベルが、従来の決め方(lsHead)になっていない");
+    assert.ok(html.includes("} else if (off.windowNoteJa) {"), "30日の集計が無いときに、従来の開示行を出していない");
+    const iHead = html.indexOf('<div class="vz-fig-label"><span>${learnedHead ? "学習した大会の的中率(勝敗)" : "公式戦の的中率(勝敗)"}</span>');
     const iNote = html.indexOf("if (off.windowNoteJa) {");
-    const iSl = html.indexOf("const offSl = off.scoreline || null;");
+    const iSl = html.indexOf("const offSl = (off && off.scoreline) || null;");
     assert.ok(iHead > 0 && iHead < iNote && iNote < iSl, "開示行の位置が見出しの直下ではない");
   });
 

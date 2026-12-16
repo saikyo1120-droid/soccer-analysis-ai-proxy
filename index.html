@@ -992,6 +992,59 @@
   .acc-split { margin-top: 14px; }
   .acc-split:empty { display: none; }
   .acc-split .vz-hm { margin-top: 9px; }
+  /* v103.1: 見出し(直近30日)の下に「直近1週間」と「引き分けの割合」を横に並べる小さな板(濃い帯の上でも、AIの反省の帯の上でも同じ見た目) */
+  .acc-week { margin-top: 14px; padding: 12px 6px 10px; border-radius: 14px; background: var(--surface-2); box-shadow: inset 0 0 0 1px var(--hair); }
+  .acc-week-h { margin: 0 6px 7px 2px; font-size: 12px; font-weight: 700; line-height: 1.4; color: var(--text-primary); letter-spacing: 0.02em; }
+  .acc-week .vz-kpi { padding: 0; }
+  .acc-week .vz-kf > em { color: var(--text-secondary); }
+  .acc-week-note { margin: 9px 6px 0; font-size: 11.5px; line-height: 1.55; color: var(--text-secondary); }
+  .vz-period { white-space: nowrap; }
+  /* v103.1: 見出しの下の行(「直近30日 ・ 296件中134件的中 ・ 学習した大会の公式戦」)を、言葉の途中(「学/習した」)ではなく区切りの「・」で折り返す。
+     収まらない長い言葉だけは、どこででも折り返す(はみ出さない) */
+  .acc-headline .acc-note { word-break: keep-all; overflow-wrap: anywhere; }
+  /* v103.1: 幅の狭い画面(359px 以下)では、大きな数字を少し小さくする(右のボタンと並ぶため、「48.7」と「%」が2行に分かれていた。
+     スペイン語の「Ver detalles」のようにボタンが広い言語で起きやすい。360px 以上は変えない) */
+  @media (max-width: 359px) { .acc-headline .acc-fig { font-size: 46px; } }
+  /* v106(12/16・利用者の決定)見出しを「自信のある予想(ランク S・A・B)の的中率」にして、全試合の的中率を横に並べる。
+     2つの列(左 = 自信のある予想 / 右 = 全試合)を、ラベル・数字・件数・棒の4つの行でそろえる(左のラベルが2行になっても、数字の高さはそろう)。
+     濃い帯の上(ホームのカード・AIの反省の帯)で使う。色は、帯の中の値(--text-primary など)がそのまま当たる */
+  .acc-duo { display: grid; grid-template-columns: minmax(0, 1.22fr) minmax(0, 1fr); grid-template-rows: repeat(4, auto); margin-top: 12px; }
+  .acc-duo > div { display: grid; grid-template-rows: subgrid; grid-row: 1 / span 4; min-width: 0; }
+  .acc-duo > div:first-child { padding-right: 14px; }
+  .acc-duo > div + div { padding-left: 14px; box-shadow: inset 1px 0 0 var(--hair); }
+  .acc-duo-l { align-self: end; font-size: 12px; font-weight: 700; line-height: 1.4; color: var(--text-primary); overflow-wrap: anywhere; }
+  .acc-duo-l small { display: block; font-size: 11px; font-weight: 500; color: var(--text-secondary); }
+  /* ラベルの先頭の1文字は大文字に(「全試合」の訳は、文の途中でも使う小文字の "all matches" / "todos los partidos"。日本語・中国語には影響しない) */
+  .acc-duo-l::first-letter, .acc-week-duo .vz-kf > span:first-child::first-letter { text-transform: uppercase; }
+  .acc-duo > div + div .acc-duo-l { font-weight: 500; color: var(--text-secondary); }
+  .acc-duo .acc-fig { display: block; align-self: end; font-size: 52px; font-weight: 800; line-height: 1.04; letter-spacing: -0.035em; margin-top: 4px; white-space: nowrap; }
+  .acc-duo .acc-fig small { font-size: 0.44em; font-weight: 700; letter-spacing: 0; margin-left: 3px; }
+  .acc-duo .acc-fig.acc-fig-side { font-size: 34px; font-weight: 700; letter-spacing: -0.025em; line-height: 1.1; padding-bottom: 3px; }
+  .acc-duo-s { font-size: 12px; line-height: 1.45; color: var(--text-secondary); margin-top: 4px; overflow-wrap: anywhere; }
+  .acc-duo-b { margin-top: 8px; align-self: end; }
+  .acc-def { margin-top: 12px; font-size: 11.5px; line-height: 1.55; color: var(--text-muted); }
+  .vz-fig-label + .acc-duo { margin-top: 10px; }
+  /* v106: ホームの知らせ(学習の材料の遅れを、毎日の学習が見つけた日だけ出る1行。ふだんは hidden) */
+  .home-notice { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 12px; margin: 0 0 14px; padding: 12px 14px; border-radius: 16px; background: var(--critical-wash); box-shadow: inset 0 0 0 1px var(--critical-ink); font-size: 13px; line-height: 1.5; color: var(--text-primary); }
+  .home-notice[hidden] { display: none; }
+  .home-notice-t { flex: 1 1 220px; min-width: 0; font-weight: 600; overflow-wrap: anywhere; }
+  .home-notice-b { flex: 0 0 auto; appearance: none; -webkit-appearance: none; border: 0; border-radius: 999px; min-height: 36px; padding: 8px 14px; font: inherit; font-size: 12.5px; font-weight: 700; line-height: 1.3; color: #fff; background: var(--critical-fill); cursor: pointer; }
+  /* 1週間の板(2つ並べるとき): 上の2つの数字と同じ並び(左 = 自信のある予想 / 右 = 全試合)。その下に、引き分けの割合を1行で。
+     ラベルが2行になる言語でも、数字と件数の行はそろう */
+  .acc-week-duo .vz-kpi.vz-2 { grid-template-columns: minmax(0, 1.22fr) minmax(0, 1fr); grid-template-rows: repeat(3, auto); }
+  .acc-week-duo .vz-kf { display: grid; grid-template-rows: subgrid; grid-row: 1 / span 3; }
+  .acc-week-duo .vz-kf > b { align-self: end; }
+  .acc-week-draw { display: flex; flex-wrap: wrap; align-items: baseline; gap: 1px 10px; margin: 10px 6px 0 2px; padding-top: 9px; box-shadow: inset 0 1px 0 var(--hair); font-size: 11.5px; line-height: 1.5; color: var(--text-secondary); }
+  .acc-week-draw b { font-size: 16px; font-weight: 700; letter-spacing: -0.01em; color: var(--text-primary); }
+  .acc-week-draw b small { font-size: 11px; font-weight: 600; letter-spacing: 0; color: var(--text-secondary); margin-left: 1px; }
+  .acc-week-draw em { font-style: normal; font-size: 11px; color: var(--text-secondary); }
+  @supports not (grid-template-rows: subgrid) { .acc-duo > div, .acc-week-duo .vz-kf { display: block; } }
+  @media (max-width: 359px) {
+    .acc-duo { grid-template-columns: minmax(0, 1.12fr) minmax(0, 1fr); }
+    .acc-duo .acc-fig { font-size: 44px; } .acc-duo .acc-fig.acc-fig-side { font-size: 30px; }
+    .acc-duo > div:first-child { padding-right: 10px; } .acc-duo > div + div { padding-left: 10px; }
+    .acc-duo-s { font-size: 11px; }
+  }
   #aiAccuracyToggleBtn { flex: none; font-size: 12.5px; padding: 7px 12px !important; }
   #aiAccuracyDetails { position: relative; z-index: 1; font-size: 13px; line-height: 1.7; }
 
@@ -1162,6 +1215,30 @@
   .vz-mm-i > div:first-child > span { min-width: 0; overflow-wrap: anywhere; }
   .vz-mm-i > div:first-child b { flex: none; font-size: 13px; color: var(--text-primary); font-variant-numeric: tabular-nums; }
   .vz-fac-in { display: inline-flex; align-items: center; gap: 6px; vertical-align: 2px; margin-left: 4px; font-size: 14px; } .vz-fac-in small { font-size: 11px; font-weight: 500; color: var(--text-secondary); }
+  /* v105 L/N: 得点の見込み(先制点・前半/後半・得点しそうな選手)と予想スタメン(「くわしく見る」の中の1枚の板) */
+  .v105-lab { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; font-size: 11.5px; line-height: 1.4; color: var(--text-secondary); margin: 0 0 6px; }
+  .v105-lab .vz-pill { font-size: 11px; }
+  .v105-sc { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px 14px; margin-top: 12px; padding-top: 12px; box-shadow: inset 0 1px 0 var(--gridline); }
+  .v105-sc-h { font-size: 11.5px; font-weight: 700; line-height: 1.35; color: var(--text-primary); margin-bottom: 7px; overflow-wrap: anywhere; }
+  .v105-sc-r { margin-bottom: 8px; }
+  .v105-sc-r:last-child { margin-bottom: 0; }
+  .v105-sc-r > div:first-child { display: flex; justify-content: space-between; align-items: baseline; gap: 6px; font-size: 12px; line-height: 1.35; margin-bottom: 4px; }
+  .v105-sc-r > div:first-child > span { min-width: 0; overflow-wrap: anywhere; }
+  .v105-sc-r em { font-style: normal; font-size: 10.5px; color: var(--text-secondary); margin-left: 4px; }
+  .v105-sc-r b { flex: none; font-size: 13px; font-variant-numeric: tabular-nums; }
+  .v105-sc-r .vz-st { margin-right: 3px; vertical-align: -1px; }
+  .v105-xi { margin-top: 10px; }
+  .v105-xi > summary { cursor: pointer; font-size: 12.5px; line-height: 1.5; color: var(--series-2); }
+  .v105-xi > summary .vz-pill { margin-left: 6px; font-size: 11px; vertical-align: 1px; }
+  .v105-xi-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px 14px; margin-top: 8px; padding: 12px 12px 11px; border-radius: 14px; background: var(--surface-1); }
+  .pred-item.is-best .v105-xi-grid { background: var(--surface-2); }
+  .v105-xi-col > div:first-child { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: baseline; gap: 2px 6px; font-size: 11.5px; font-weight: 700; line-height: 1.35; margin-bottom: 6px; overflow-wrap: anywhere; }
+  .v105-xi-col > div:first-child > small { font-weight: 500; color: var(--text-secondary); font-variant-numeric: tabular-nums; }
+  .v105-xi-p { display: grid; grid-template-columns: 24px minmax(0, 1fr); gap: 6px; font-size: 12px; line-height: 1.55; }
+  .v105-xi-p > em { font-style: normal; font-size: 10.5px; color: var(--text-secondary); }
+  .v105-xi-p > span { min-width: 0; overflow-wrap: anywhere; }
+  .v105-xi-p.is-doubt > span { color: var(--text-secondary); }
+  .v105-kpi { margin-top: 12px; }
   .tier-chip { border: none; background: var(--surface-2); color: var(--text-primary); padding: 2px 8px; line-height: 1.45; }
   .tier-chip.tier-s { background: var(--ink-chip); color: var(--ink-chip-text); }
   .tier-chip.tier-a { box-shadow: inset 0 0 0 1.5px var(--text-secondary); background: transparent; }
@@ -6489,6 +6566,95 @@
     "しくみを見る": ["How it works", "查看原理", "Cómo funciona"],
     "保存先から自社予想の記録を読み出せなかったため、今回は挑戦者の判定も学習も行っていません(記録が無いという意味ではありません)。": ["The AI's own prediction records could not be read from the storage, so neither the decision nor the challenger's learning was done this time (this does not mean there are no records).", "未能从存储读取AI自身的预测记录,因此本次既未进行判定也未进行挑战者的学习(并不表示没有记录)。", "No se pudieron leer del almacenamiento los registros de predicciones propias, así que esta vez no se hizo ni la decisión ni el aprendizaje del retador (no significa que no haya registros)."],
     "保存先から自社予想の記録を読み出せなかったため、今回は直前版の関門を判定していません(前回の判定のままです)。": ["The AI's own prediction records could not be read from the storage, so the gate for the pre-kickoff version was not evaluated this time (the previous decision stands).", "未能从存储读取AI自身的预测记录,因此本次未判定临场版的关卡(沿用上次的判定)。", "No se pudieron leer del almacenamiento los registros de predicciones propias, así que esta vez no se evaluó el filtro de la versión previa (se mantiene la decisión anterior)."],
+    "直近1週間": ["Last 7 days", "最近一周", "Últimos 7 días"],
+    "引き分けの割合": ["Draw rate", "平局比例", "Tasa de empates"],
+    "答え合わせした試合がありません": ["No settled matches yet", "暂无已核对的比赛", "Aún no hay partidos resueltos"],
+    "記録の保存の上限のため、30日に届いていません。": ["Because of the storage limit for records, this covers fewer than 30 days.", "由于记录的保存上限,不足30天。", "Por el límite de registros guardados, abarca menos de 30 días."],
+    "直近30日の集計を読み出せませんでした(0件だったのではなく、測れていません)。": ["The last-30-days summary could not be read (this does not mean zero; it could not be measured).", "未能读取最近30天的统计(并非为0,而是无法测量)。", "No se pudo leer el resumen de los últimos 30 días (no significa cero; no se pudo medir)."],
+    "直近30日の集計は、次の毎日の学習のあとに作られます。": ["The last-30-days summary will be created after the next daily learning run.", "最近30天的统计将在下一次每日学习后生成。", "El resumen de los últimos 30 días se creará tras el próximo aprendizaje diario."],
+    "答え合わせの記録を読み出せなかったため、見出しの集計を見送りました(前回の集計のまま)。": ["The settled-prediction records could not be read, so the headline summary was skipped (the previous summary is kept).", "未能读取已核对的记录,因此跳过了标题统计(保留上一次的统计)。", "No se pudieron leer los registros de predicciones resueltas, así que se omitió el resumen del titular (se mantiene el anterior)."],
+    "見出しの集計を作れませんでした(前回の集計のまま)。": ["The headline summary could not be created (the previous summary is kept).", "未能生成标题统计(保留上一次的统计)。", "No se pudo crear el resumen del titular (se mantiene el anterior)."],
+    "headline_save_failed:見出しの集計(直近30日)を保存できませんでした(前回の集計のまま)": ["headline_save_failed:The headline summary (last 30 days) could not be saved (the previous summary is kept)", "headline_save_failed:未能保存标题统计(最近30天)(保留上一次的统计)", "headline_save_failed:No se pudo guardar el resumen del titular (últimos 30 días) (se mantiene el anterior)"],
+    "答え合わせ済みの記録がまだ無いため、見出しの集計は作りませんでした。": ["There are no settled predictions yet, so no headline summary was created.", "尚无已核对的预测,因此未生成标题统计。", "Aún no hay predicciones resueltas, así que no se creó el resumen del titular."],
+    "見出しの集計を保存できませんでした。": ["The headline summary could not be saved.", "未能保存标题统计。", "No se pudo guardar el resumen del titular."],
+    "画面の見出し(このAIの的中率)と同じ数字。答え合わせをした日で数え、最新の学習の日を含む。drawSharePct=実際に引き分けだった割合、aiPredictedDraws=AIが引き分けを予想した件数(AIは引き分けをほとんど予想しないので、引き分けの多い期間は的中率が下がる)。": ["The same figures as the on-screen headline (this AI's hit rate). Counted by the day each prediction was settled, including the latest learning day. drawSharePct = share of matches that actually ended in a draw; aiPredictedDraws = number of draws the AI predicted (the AI rarely predicts draws, so periods with many draws lower the hit rate).", "与页面标题(本AI的命中率)相同的数字。按核对日期统计,包含最近一次学习的日期。drawSharePct=实际为平局的比例,aiPredictedDraws=AI预测平局的场数(AI很少预测平局,因此平局多的期间命中率会下降)。", "Las mismas cifras que el titular de la pantalla (acierto de esta IA). Se cuentan por el día en que se resolvió cada predicción, incluido el último día de aprendizaje. drawSharePct = porcentaje de partidos que terminaron en empate; aiPredictedDraws = número de empates que pronosticó la IA (la IA rara vez pronostica empates, así que los periodos con muchos empates bajan el acierto)."],
+    "作っているあいだに毎日の学習が新しい集計を保存していたため、上書きしませんでした。": ["While this was being built, the daily learning run saved a newer summary, so it was not overwritten.", "在生成期间,每日学习已保存了更新的统计,因此没有覆盖。", "Mientras se generaba, el aprendizaje diario guardó un resumen más reciente, así que no se sobrescribió."],
+    "地力(自前Elo)": ["Team strength (in-house Elo)", "球队实力(自建Elo)", "Fuerza del equipo (Elo propio)"],
+    "休養日数": ["Rest days", "休息天数", "Días de descanso"],
+    "欧州カップ戦の疲れ": ["European-cup fatigue", "欧战疲劳", "Fatiga por copas europeas"],
+    "終盤の優勝・下位争い": ["Late-season title/relegation stakes", "赛季末的争冠/保级", "Lucha por el título o el descenso al final de temporada"],
+    "監督交代の直後": ["Recent manager change", "刚换帅", "Cambio reciente de entrenador"],
+    "先発11人の評価点": ["Starting-11 rating", "首发11人评分", "Valoración de los 11 titulares"],
+    "地力(自前Elo)の重要度": ["Importance of team strength (in-house Elo)", "球队实力(自建Elo)的重要度", "Importancia de la fuerza del equipo (Elo propio)"],
+    "休養日数の差の重要度": ["Importance of the rest-day gap", "休息天数差的重要度", "Importancia de la diferencia de días de descanso"],
+    "欧州カップ戦の疲れの重要度": ["Importance of European-cup fatigue", "欧战疲劳的重要度", "Importancia de la fatiga por copas europeas"],
+    "終盤の優勝・下位争いの重要度": ["Importance of late-season title/relegation stakes", "赛季末争冠/保级的重要度", "Importancia de la lucha por el título o el descenso al final de temporada"],
+    "監督交代の直後の重要度": ["Importance of a recent manager change", "刚换帅的重要度", "Importancia de un cambio reciente de entrenador"],
+    "先発11人の評価点の重要度": ["Importance of the starting-11 rating", "首发11人评分的重要度", "Importancia de la valoración de los 11 titulares"],
+    "ダービー・伝統の一戦の総得点への影響": ["Effect of derbies and classic rivalries on total goals", "德比与传统对决对总进球数的影响", "Efecto de los derbis y clásicos en los goles totales"],
+    "地力(自前Elo)を重視しすぎた": ["over-weighted team strength (in-house Elo)", "过度重视了球队实力(自建Elo)", "sobreponderó la fuerza del equipo (Elo propio)"],
+    "地力(自前Elo)を軽視した": ["under-weighted team strength (in-house Elo)", "低估了球队实力(自建Elo)", "infravaloró la fuerza del equipo (Elo propio)"],
+    "地力(自前Elo)を正しく評価できた": ["correctly assessed team strength (in-house Elo)", "正确评估了球队实力(自建Elo)", "evaluó correctamente la fuerza del equipo (Elo propio)"],
+    "休養日数の差を重視しすぎた": ["over-weighted the rest-day gap", "过度重视了休息天数差", "sobreponderó la diferencia de días de descanso"],
+    "休養日数の差を軽視した": ["under-weighted the rest-day gap", "低估了休息天数差", "infravaloró la diferencia de días de descanso"],
+    "休養日数の差を正しく評価できた": ["correctly assessed the rest-day gap", "正确评估了休息天数差", "evaluó correctamente la diferencia de días de descanso"],
+    "休養日数を重視しすぎた": ["over-weighted rest days", "过度重视了休息天数", "sobreponderó los días de descanso"],
+    "休養日数を軽視した": ["under-weighted rest days", "低估了休息天数", "infravaloró los días de descanso"],
+    "休養日数を正しく評価できた": ["correctly assessed rest days", "正确评估了休息天数", "evaluó correctamente los días de descanso"],
+    "欧州カップ戦の疲れを重視しすぎた": ["over-weighted European-cup fatigue", "过度重视了欧战疲劳", "sobreponderó la fatiga por copas europeas"],
+    "欧州カップ戦の疲れを軽視した": ["under-weighted European-cup fatigue", "低估了欧战疲劳", "infravaloró la fatiga por copas europeas"],
+    "欧州カップ戦の疲れを正しく評価できた": ["correctly assessed European-cup fatigue", "正确评估了欧战疲劳", "evaluó correctamente la fatiga por copas europeas"],
+    "終盤の優勝・下位争いを重視しすぎた": ["over-weighted late-season title/relegation stakes", "过度重视了赛季末的争冠/保级", "sobreponderó la lucha por el título o el descenso al final de temporada"],
+    "終盤の優勝・下位争いを軽視した": ["under-weighted late-season title/relegation stakes", "低估了赛季末的争冠/保级", "infravaloró la lucha por el título o el descenso al final de temporada"],
+    "終盤の優勝・下位争いを正しく評価できた": ["correctly assessed late-season title/relegation stakes", "正确评估了赛季末的争冠/保级", "evaluó correctamente la lucha por el título o el descenso al final de temporada"],
+    "監督交代の直後を重視しすぎた": ["over-weighted a recent manager change", "过度重视了刚换帅", "sobreponderó un cambio reciente de entrenador"],
+    "監督交代の直後を軽視した": ["under-weighted a recent manager change", "低估了刚换帅", "infravaloró un cambio reciente de entrenador"],
+    "監督交代の直後を正しく評価できた": ["correctly assessed a recent manager change", "正确评估了刚换帅", "evaluó correctamente un cambio reciente de entrenador"],
+    "先発11人の評価点を重視しすぎた": ["over-weighted the starting-11 rating", "过度重视了首发11人评分", "sobreponderó la valoración de los 11 titulares"],
+    "先発11人の評価点を軽視した": ["under-weighted the starting-11 rating", "低估了首发11人评分", "infravaloró la valoración de los 11 titulares"],
+    "先発11人の評価点を正しく評価できた": ["correctly assessed the starting-11 rating", "正确评估了首发11人评分", "evaluó correctamente la valoración de los 11 titulares"],
+    "地力(自前Elo)の差を正しく評価できた": ["correctly assessed the team-strength (in-house Elo) gap", "正确评估了球队实力(自建Elo)的差距", "evaluó correctamente la diferencia de fuerza (Elo propio)"],
+    "先発11人の評価点の差を正しく評価できた": ["correctly assessed the starting-11 rating gap", "正确评估了首发11人评分的差距", "evaluó correctamente la diferencia de valoración de los 11 titulares"],
+    "監督交代の直後の影響を正しく評価できた": ["correctly assessed the effect of a recent manager change", "正确评估了刚换帅的影响", "evaluó correctamente el efecto de un cambio reciente de entrenador"],
+    "候補は関門を通りましたが、今日の過去試合での確認(④-b)はすでに終わっているため、採用は次の学習に持ち越しました(自社の記録で学んだ重みは、過去試合でも悪化しないことを確かめてから使います)。": ["The candidate passed the gate, but today's check on past matches (④-b) had already run, so adoption was carried over to the next learning run (weights learned from our own records are used only after confirming they don't do worse on past matches).", "候选通过了关卡,但今天用历史比赛进行的确认(④-b)已经结束,因此采用推迟到下一次学习(从自有记录学到的权重,要先确认在历史比赛上不会变差后才使用)。", "El candidato pasó el filtro, pero la comprobación de hoy con partidos pasados (④-b) ya se había hecho, así que su adopción se aplazó al siguiente aprendizaje (los pesos aprendidos de nuestros registros solo se usan tras confirmar que no empeoran en partidos pasados)."],
+    "答え合わせの記録を読み出せなかったため、予想スタメン・得点者の集計を見送りました(前回の集計のまま)。": ["Could not read the settled records, so the predicted-lineup and scorer tally was skipped (the previous tally remains).", "无法读取核对记录,因此跳过了预测首发和进球者的统计(保留上次的统计)。", "No se pudieron leer los registros resueltos, así que se omitió el recuento de alineaciones y goleadores previstos (se mantiene el anterior)."],
+    "自社の記録で学んだ重みの取り消し(過去試合で悪化)": ["Reverting weights learned from our own records (worse on past matches)", "撤销根据自有记录学到的权重(在历史比赛上变差)", "Reversión de pesos aprendidos de nuestros registros (peores en partidos pasados)"],
+    "当たり": ["Correct", "猜中", "Acierto"],
+    "先制点(どちらが先に取るか)": ["First goal (who scores first)", "首个进球(哪队先进球)", "Primer gol (quién marca primero)"],
+    "前半に得点": ["Goal in the 1st half", "上半场进球", "Gol en la 1.ª parte"],
+    "後半に得点": ["Goal in the 2nd half", "下半场进球", "Gol en la 2.ª parte"],
+    "選手のデータが足りないため出していません": ["Not shown: not enough player data", "球员数据不足,未显示", "No se muestra: faltan datos de jugadores"],
+    "✓ = 試合で得点した選手": ["✓ = scored in the match", "✓ = 本场进球的球员", "✓ = marcó en el partido"],
+    "得点の見込み": ["Goal outlook", "进球预估", "Previsión de goles"],
+    "予想と同じ期待得点から計算": ["from the same expected goals as the prediction", "基于与预测相同的预期进球计算", "calculado con los mismos goles esperados del pronóstico"],
+    "得点しそうな選手は、予想スタメンの選手の今季の得点と出場時間から、1点以上取る確率を計算しています。": ["Likely scorers show each predicted starter's chance of scoring at least once, based on their goals and minutes this season.", "可能进球的球员:根据预测首发球员本赛季的进球和出场时间,计算其至少进1球的概率。", "Los posibles goleadores muestran la probabilidad de que cada titular previsto marque al menos un gol, según sus goles y minutos de esta temporada."],
+    "先発の的中": ["Starters correct", "首发猜中", "Titulares acertados"],
+    "確定スタメンとの一致": ["Match with the confirmed lineup", "与确定首发一致", "Coincidencia con la alineación confirmada"],
+    "直近の先発が分からないため出していません": ["Not shown: latest starting XI unknown", "最近的首发未知,未显示", "No se muestra: no se conoce el último once inicial"],
+    "出場が不確か": ["doubtful", "出场存疑", "en duda"],
+    "直近の先発をもとに、欠場の選手を外して作った予想です。": ["Built from the latest starting XI, leaving out players ruled out.", "以最近的首发为基础,去除缺阵球员后得出的预测。", "Basada en el último once inicial, sin los jugadores que no estarán."],
+    "怪我人の情報を取得できなかったチームは、直近の先発のままです。": ["For teams whose injury list couldn't be fetched, the latest starting XI is shown unchanged.", "无法获取伤病信息的球队,沿用最近的首发。", "En los equipos sin datos de lesiones, se mantiene el último once inicial."],
+    "予想スタメン": ["Predicted lineup", "预测首发", "Alineación prevista"],
+    "予想スタメンの的中(平均)": ["Predicted lineup accuracy (avg)", "预测首发命中(平均)", "Acierto de la alineación prevista (media)"],
+    "得点者の予想(上位3人に得点者)": ["Scorer picks (a scorer in the top 3)", "进球者预测(前3人中有进球者)", "Goleadores previstos (un goleador entre los 3 primeros)"],
+    "/11人": ["/11", "/11人", "/11"],
+    "自信のある予想": ["Confident predictions", "有把握的预测", "Pronósticos con confianza"],
+    "(ランク S・A・B)": ["(ranks S, A, B)", "(等级 S・A・B)", "(niveles S, A y B)"],
+    "(自信なしも含む)": ["(incl. low confidence)", "(含信心不足)", "(incl. poca confianza)"],
+    "ランクは、試合の前にAIが付けたものです(結果を見てから付け直しません)。": ["Ranks are assigned by the AI before each match (they are never changed after the result is known).", "等级是AI在赛前评定的(不会在看到结果后更改)。", "Los niveles los asigna la IA antes de cada partido (nunca se cambian tras conocer el resultado)."],
+    "自信のある予想 = 試合の前に、AIがランク S・A・B を付けた予想です(結果を見てから付け直しません)。「自信なし」の試合は、全試合の数字にだけ入ります。": ["Confident predictions = predictions the AI ranked S, A or B before the match (ranks are never changed after the result is known). “Low confidence” matches are counted only in the all-matches figure.", "有把握的预测 = AI在赛前评为 S・A・B 等级的预测(不会在看到结果后更改)。“信心不足”的比赛只计入全部比赛的数字。", "Pronósticos con confianza = pronósticos a los que la IA dio nivel S, A o B antes del partido (los niveles nunca se cambian tras conocer el resultado). Los partidos de «Poca confianza» solo cuentan en la cifra de todos los partidos."],
+    "自信ランク別の内訳": ["Breakdown by confidence rank", "按信心等级细分", "Desglose por nivel de confianza"],
+    "S(確信)": ["S (high confidence)", "S(把握大)", "S (confianza alta)"],
+    "A(有力)": ["A (strong)", "A(有把握)", "A (sólido)"],
+    "B(やや優勢)": ["B (slight edge)", "B(略占优)", "B (ligera ventaja)"],
+    "ランクの記録なし": ["No rank recorded", "无等级记录", "Sin nivel registrado"],
+    "画面の見出し(このAIの的中率)と同じ数字。答え合わせをした日で数え、最新の学習の日を含む。headlineMain が confident のとき、画面は「自信のある予想(ランク S・A・B)の的中率」= confidentPicks.hitRatePct を大きく出し、その横に全試合の的中率 = hitRatePct を並べている(聞かれたら、両方の数字と件数を言う。自信のある予想だけを言って全試合を伏せない)。drawSharePct=実際に引き分けだった割合、aiPredictedDraws=AIが引き分けを予想した件数(AIは引き分けをほとんど予想しないので、引き分けの多い期間は全試合の的中率が下がる)。": ["The same figures as the on-screen headline (this AI's hit rate). Counted by the day each prediction was settled, including the latest learning day. When headlineMain is confident, the screen shows the “hit rate of confident predictions (ranks S, A, B)” = confidentPicks.hitRatePct as the large figure, with the all-matches hit rate = hitRatePct beside it (when asked, give both figures and their counts; do not state only the confident predictions and leave out all matches). drawSharePct = share of matches that actually ended in a draw; aiPredictedDraws = number of draws the AI predicted (the AI rarely predicts draws, so periods with many draws lower the all-matches hit rate).", "与页面标题(本AI的命中率)相同的数字。按核对日期统计,包含最近一次学习的日期。当 headlineMain 为 confident 时,页面以大字显示“有把握的预测(等级 S・A・B)的命中率”= confidentPicks.hitRatePct,并在旁边并列全部比赛的命中率 = hitRatePct(被问到时,要说出两个数字及其场数;不要只说有把握的预测而不提全部比赛)。drawSharePct=实际为平局的比例,aiPredictedDraws=AI预测平局的场数(AI很少预测平局,因此平局多的期间全部比赛的命中率会下降)。", "Las mismas cifras que el titular de la pantalla (acierto de esta IA). Se cuentan por el día en que se resolvió cada predicción, incluido el último día de aprendizaje. Cuando headlineMain es confident, la pantalla muestra en grande el «acierto de los pronósticos con confianza (niveles S, A y B)» = confidentPicks.hitRatePct y, al lado, el acierto de todos los partidos = hitRatePct (si se pregunta, hay que dar ambas cifras y sus recuentos; no decir solo los pronósticos con confianza omitiendo todos los partidos). drawSharePct = porcentaje de partidos que terminaron en empate; aiPredictedDraws = número de empates que pronosticó la IA (la IA rara vez pronostica empates, así que los periodos con muchos empates bajan el acierto de todos los partidos)."],
+    "予想しているリーグの最近の試合が、学習の材料(過去試合)に入っていません": ["Recent matches of a league we predict are missing from the training data (past matches)", "正在预测的联赛的近期比赛没有进入学习材料(历史比赛)", "Los partidos recientes de una liga que pronosticamos no están en los datos de entrenamiento (partidos pasados)"],
+    "AIは毎日、終わった試合を過去試合として取り込み、学び直しています。": ["Every day the AI takes in finished matches as past matches and relearns from them.", "AI每天把已结束的比赛作为历史比赛纳入,并重新学习。", "Cada día la IA incorpora los partidos terminados como partidos pasados y vuelve a aprender de ellos."],
+    "このリーグは、予想を出しているのに、最近の試合が取り込まれていません(データの提供元がシーズンの番号を付け替えたときなどに起こります)。": ["For this league, predictions are being published but recent matches have not been taken in (this can happen, for example, when the data provider renumbers a season).", "该联赛虽然在发布预测,但近期比赛没有被纳入(例如数据提供方更改赛季编号时会发生)。", "En esta liga se publican pronósticos, pero los partidos recientes no se han incorporado (puede ocurrir, por ejemplo, cuando el proveedor de datos cambia la numeración de la temporada)."],
+    "このリーグの予想は、古い情報をもとに出ている可能性があります。": ["Predictions for this league may be based on outdated information.", "该联赛的预测可能是基于旧信息得出的。", "Los pronósticos de esta liga pueden estar basados en información desactualizada."],
+    "直るまで、このリーグの予想は参考程度にしてください。": ["Until this is fixed, please treat predictions for this league as a rough guide only.", "在修复之前,请把该联赛的预测仅作参考。", "Hasta que se corrija, toma los pronósticos de esta liga solo como una referencia."],
+    "「AIの裏側」で確かめる": ["Check in “Behind the AI”", "在“AI的幕后”中查看", "Ver en «Detrás de la IA»"],
   });
   var RAWP1044 = [
     ["⦿ ⦿ vs ⦿ — 外部の予測:⦿ / 結果:⦿", "$1 $2 vs $3 — External prediction: $4 / Result: $5", "$1 $2 vs $3 — 外部预测:$4 / 结果:$5", "$1 $2 vs $3 — Predicción externa: $4 / Resultado: $5"],
@@ -6573,6 +6739,27 @@
     ["自社予想の記録⦿件では悪化しました(LogLoss ⦿→⦿・公開している予想の的中率の変化 ⦿pt・自前モデル単独では ⦿pt/許容は LogLoss ⦿ まで・公開している予想の的中率 −⦿pt まで)。", "It got worse on the AI's own $1 prediction records (LogLoss $2→$3, change in the hit rate of the published predictions $4pt, and $5pt for our own model alone / tolerance: LogLoss up to $6, hit rate of the published predictions down to −$7pt).", "在AI自身的$1条预测记录上变差了(LogLoss $2→$3,公开预测的命中率变化 $4pt,仅自研模型为 $5pt/允许范围: LogLoss 至 $6、公开预测的命中率至 −$7pt)。", "Empeoró en los $1 registros de predicciones propias (LogLoss $2→$3, cambio en la tasa de acierto de los pronósticos publicados $4pt, y $5pt con solo nuestro modelo / tolerancia: LogLoss hasta $6, tasa de acierto de los pronósticos publicados hasta −$7pt)."],
     ["この数(⦿コマンド)は、起動のあとにこのサーバーが送った分だけで、今月の合計ではありません。", "This figure ($1 commands) only counts what this server has sent since it started; it is not the total for this month.", "这个数字($1条命令)只是本服务器启动之后发送的部分,并非本月合计。", "Esta cifra ($1 comandos) solo cuenta lo que este servidor ha enviado desde que arrancó; no es el total de este mes."],
     ["朝の予想と直前版の両方を採点できた試合が直近⦿日で⦿件になり、判断に必要な⦿件を下回ったため、キックオフ前の更新をやめて、公式の予想を朝のままに戻します。", "The matches in the last $1 days that could be scored for both the morning prediction and the pre-kickoff version fell to $2, below the $3 needed to decide, so the pre-kickoff update stops and the official prediction goes back to staying the morning one.", "近$1天内早间预测和临场版都能评分的比赛降至$2场,低于判断所需的$3场,因此停止开赛前的更新,正式预测恢复为保持早间版。", "Los partidos de los últimos $1 días que pudieron puntuarse tanto para el pronóstico de la mañana como para la versión previa bajaron a $2, menos de los $3 necesarios para decidir, así que se deja de actualizar antes del inicio y el pronóstico oficial vuelve a ser el de la mañana."],
+    ["直近⦿日", "last $1 days", "最近$1天", "últimos $1 días"],
+    ["直近⦿日は⦿%", "Last $1 days: $2%", "最近$1天为$2%", "Últimos $1 días: $2 %"],
+    ["AIが引き分けを予想するのはまれです(直近1週間は⦿試合中⦿試合)。引き分けが多い週は、そのぶん的中率が下がります。", "The AI rarely predicts a draw ($2 of $1 matches in the last 7 days), so weeks with many draws lower the hit rate.", "AI很少预测平局(最近一周$1场中$2场)。平局多的一周,命中率会相应下降。", "La IA rara vez pronostica un empate ($2 de $1 partidos en los últimos 7 días), así que las semanas con muchos empates bajan el acierto."],
+    ["直近1週間にAIが引き分けを予想したのは、⦿試合中⦿試合です。", "In the last 7 days, the AI predicted a draw in $2 of $1 matches.", "最近一周,AI在$1场比赛中预测了$2场平局。", "En los últimos 7 días, la IA pronosticó empate en $2 de $1 partidos."],
+    ["🙈 実測の的中率 ⦿%(直近⦿日・⦿/⦿件)— 外れも含む全試合の採点記録を見る", "🙈 Measured accuracy $1% (last $2 days, $3/$4) — see the full graded record, misses included", "🙈 实测命中率 $1%(最近$2天·$3/$4场)— 查看包含失误在内的全部判分记录", "🙈 Acierto medido $1 % (últimos $2 días, $3/$4) — ver el registro completo calificado, fallos incluidos"],
+    ["答え合わせをした日で数えた、直近⦿日の成績です(毎日の学習のあとに更新。累計ではありません)。", "Results for the last $1 days, counted by the day each prediction was settled (updated after each daily learning run; not an all-time total).", "按核对日期统计的最近$1天成绩(每天学习后更新,并非累计)。", "Resultados de los últimos $1 días, contados por el día en que se resolvió cada predicción (se actualiza tras cada aprendizaje diario; no es un total acumulado)."],
+    ["直近⦿日に答え合わせした⦿件のうち、的中 ⦿件・外れ ⦿件。外れた試合を新しい順に並べています。", "Of $2 predictions settled in the last $1 days: $3 hits, $4 misses. Missed matches are listed newest first.", "最近$1天核对的$2场中: 命中$3场、失误$4场。失误的比赛按最新在前排列。", "De $2 predicciones resueltas en los últimos $1 días: $3 aciertos y $4 fallos. Los fallos se listan del más reciente al más antiguo."],
+    ["よく外す理由(直近⦿日の集計):", "Common miss reasons (last $1 days):", "常见失误原因(最近$1天统计):", "Motivos de fallo frecuentes (últimos $1 días):"],
+    ["答え合わせの記録を読み出せなかったため、見出しの集計を作れませんでした(⦿)。", "The settled-prediction records could not be read, so the headline summary could not be created ($1).", "未能读取已核对的记录,因此无法生成标题统计($1)。", "No se pudieron leer los registros de predicciones resueltas, así que no se pudo crear el resumen del titular ($1)."],
+    ["保存の前の確認で、いまの集計を読み出せませんでした(⦿)。", "Before saving, the current summary could not be read for the check ($1).", "保存前的确认中,未能读取当前的统计($1)。", "Antes de guardar, no se pudo leer el resumen actual para comprobarlo ($1)."],
+    ["自社の記録で今日採用した重みは、過去試合⦿件で悪化したため取り消しました(LogLoss ⦿→⦿・的中率の変化 ⦿pt/許容は LogLoss +⦿ まで・的中率 −⦿pt まで)。過去試合での調整は、取り消したあとの重みから行います。", "The weights adopted today from our own records did worse on $1 past matches, so they were reverted (LogLoss $2→$3, hit-rate change $4pt; tolerance: LogLoss +$5, hit rate −$6pt). Tuning on past matches continues from the reverted weights.", "今天根据自有记录采用的权重在$1场历史比赛上变差,因此已撤销(LogLoss $2→$3・命中率变化 $4pt/容许范围: LogLoss +$5・命中率 −$6pt)。历史比赛的调整将从撤销后的权重开始。", "Los pesos adoptados hoy con nuestros registros empeoraron en $1 partidos pasados, así que se revirtieron (LogLoss $2→$3, cambio de acierto $4 pt; tolerancia: LogLoss +$5, acierto −$6 pt). El ajuste con partidos pasados parte de los pesos revertidos."],
+    ["自社の記録で今日採用した重みを過去試合⦿件で確かめ、悪化していないことを確認しました(LogLoss ⦿→⦿・的中率の変化 ⦿pt)。", "The weights adopted today from our own records were checked on $1 past matches and did not do worse (LogLoss $2→$3, hit-rate change $4pt).", "今天根据自有记录采用的权重已在$1场历史比赛上确认,没有变差(LogLoss $2→$3・命中率变化 $4pt)。", "Los pesos adoptados hoy con nuestros registros se comprobaron en $1 partidos pasados y no empeoraron (LogLoss $2→$3, cambio de acierto $4 pt)."],
+    ["過去試合の検証の期間が⦿件で、確認に必要な⦿件に達していないため、自社の記録で採用した重みの確認は行っていません。", "The past-match validation period has $1 matches, short of the $2 needed, so the weights adopted from our own records were not checked.", "历史比赛的验证区间只有$1场,未达到确认所需的$2场,因此没有确认根据自有记录采用的权重。", "El periodo de validación con partidos pasados tiene $1 partidos, por debajo de los $2 necesarios, así que no se comprobaron los pesos adoptados con nuestros registros."],
+    ["自社の記録で学んだ重みが、過去試合で悪化したため取り消しました(⦿)。", "Weights learned from our own records did worse on past matches and were reverted ($1).", "根据自有记录学到的权重在历史比赛上变差,已撤销($1)。", "Los pesos aprendidos de nuestros registros empeoraron en partidos pasados y se revirtieron ($1)."],
+    ["(⦿チーム・直近30日)", "($1 teams, last 30 days)", "($1支球队・最近30天)", "($1 equipos, últimos 30 días)"],
+    ["(⦿試合・直近30日)", "($1 matches, last 30 days)", "($1场・最近30天)", "($1 partidos, últimos 30 días)"],
+    ["⦿の今季データ取得", "fetching this season's data of $1", "获取$1的本赛季数据", "la descarga de los datos de esta temporada de $1"],
+    ["あと⦿人は分かりません(直近の先発と選手のデータで埋められなかった枠)", "$1 more unknown (slots that could not be filled from recent line-ups and player data)", "还有$1人未知(无法根据最近的首发和球员数据补齐的位置)", "Faltan $1 por conocer (puestos que no se pudieron completar con las alineaciones recientes y los datos de jugadores)"],
+    ["🙈 自信のある予想の的中率 ⦿%(直近⦿日・⦿/⦿件)・全試合 ⦿% — 外れも含む全試合の採点記録を見る", "🙈 Confident predictions: $1% hit rate (last $2 days, $3/$4) · all matches $5% — see the full graded record, misses included", "🙈 有把握的预测命中率 $1%(最近$2天·$3/$4场)·全部比赛 $5% — 查看包含失误在内的全部判分记录", "🙈 Acierto de los pronósticos con confianza $1 % (últimos $2 días, $3/$4) · todos los partidos $5 % — ver el registro completo calificado, fallos incluidos"],
+    ["ほかに親善試合など参考扱いが⦿件", "plus $1 friendlies etc. counted as reference only", "另有$1场友谊赛等仅作参考", "más $1 amistosos, solo como referencia"],
+    ["⦿リーグ・のべ⦿シーズンから⦿試合を取得し、⦿件の学習データを作りました(APIリクエスト⦿件)。", "Fetched $3 matches from $1 leagues ($2 league seasons in total) and built $4 training rows ($5 API requests).", "从$1个联赛、合计$2个赛季获取了$3场比赛,生成了$4条学习数据(API请求$5次)。", "Se obtuvieron $3 partidos de $1 ligas ($2 temporadas en total) y se generaron $4 filas de entrenamiento ($5 peticiones a la API)."],
   ];
   for (var rp1044 = 0; rp1044 < RAWP1044.length; rp1044++) P.push([pat(RAWP1044[rp1044][0]), RAWP1044[rp1044][1], RAWP1044[rp1044][2], RAWP1044[rp1044][3]]);
   sortPatterns();
@@ -6678,6 +6865,7 @@
     <div id="aiAccuracySummary">🎯 このAIの的中率を読み込み中…</div>
     <div id="aiAccuracyDetails" style="display:none; margin-top:10px;"></div>
   </div>
+  <div id="homeDataNotice" class="home-notice" role="status" hidden></div>
 
   <!-- ---- 2026年8月8日・ご指定の並び順 ----
        1. 今日のAI予想  2. AIに質問する  3. AI予測の実績(正答率)
@@ -14591,12 +14779,32 @@ function scheduleDegradedRetry(key, fn) {
   // Node(テスト環境)ではこのタイマーがプロセスの終了を妨げるため unref する(ブラウザでは数値なので何もしない)
   if (timer && typeof timer.unref === "function") timer.unref();
 }
+/* v106: ホームの知らせ。毎日の学習の自己点検が「予想しているリーグの最近の試合が、学習の材料(過去試合)に入っていない」を見つけた日だけ、
+   的中率のカードのすぐ下に1行で出す(サーバーの分類 corpusStale。ふだんは何も出さない)。
+   ホームには見出しと件数だけ(技術的な記録は出さない)。くわしい中身は「AIの裏側」の成長レポートにある */
+function renderHomeDataNotice(errClass) {
+  const el = document.getElementById("homeDataNotice");
+  if (!el) return;
+  const g = (errClass && Array.isArray(errClass.groups))
+    ? errClass.groups.find((x) => x && x.id === "corpusStale" && Array.isArray(x.items) && x.items.length > 0) : null;
+  if (!g || !g.titleJa) { el.hidden = true; el.innerHTML = ""; return; }
+  el.innerHTML = `<span class="home-notice-t">⚠️ <span>${escapeHtml(g.titleJa)}(${g.items.length}件)</span></span><button type="button" class="home-notice-b" id="homeDataNoticeBtn"><span>「AIの裏側」で確かめる</span></button>`;
+  el.hidden = false;
+  const btn = document.getElementById("homeDataNoticeBtn");
+  if (btn) btn.addEventListener("click", () => {
+    openHomeMode("backstage", { scroll: false });
+    const card = document.getElementById("growthLogCard");
+    if (card && typeof card.scrollIntoView === "function") setTimeout(() => card.scrollIntoView({ behavior: "smooth", block: "start" }), 30);
+  });
+}
 async function renderGrowthLogWidget() {
   const summaryEl = document.getElementById("growthLogSummary");
   const detailsEl = document.getElementById("growthLogDetails");
   if (!summaryEl) return;
 
   const log = await fetchGrowthLog();
+  // v106: 学習の記録を読めなかった・まだ無いときは、ホームの知らせを出さない(前の表示を残さない)
+  if (!log || !log.configured || log.readFailed) renderHomeDataNotice(null);
 
   // 第8次監査(Medium)の修正: 「通信失敗(null)」と「Upstash未設定(configured:false)」は
   // 全く別の状態なのに同じ文言で「未設定」と断定表示していた。Renderのスリープ復帰
@@ -14786,6 +14994,7 @@ function classifyLearnErrors(list, serverClassification) {
     ? `<div class="value-note" style="margin-top:2px;">ℹ️ ${unresolvedClubs.length}クラブ(${unresolvedClubs.slice(0, 3).map((u) => escapeHtml(u.nameJa || u.nameEn)).join("・")}${unresolvedClubs.length > 3 ? "ほか" : ""})は、データ提供元での表記が異なるため今回は収集できませんでした。<strong>他のクラブの収集には影響していません</strong>(7日後に自動で再挑戦します)。</div>`
     : "";
   const errClass = classifyLearnErrors(todayErrors, log.errorClassification);
+  renderHomeDataNotice(errClass);
   const errHeadline = errClass.headlineJa
     || (errClass.impactCount > 0
       ? `本日、実際に取得できなかったものが${errClass.impactCount}件あります。`
@@ -15489,7 +15698,7 @@ function predDetailsBodyHtml(p, extraHtml) {
   const basisTop = (p.topFactorJa || Number.isFinite(p.weightsVersion))
     ? `<div class="value-note" style="margin-top:2px;">${p.topFactorJa ? `根拠(最重要要素): ${escapeHtml(p.topFactorJa)} ・ ` : ""}${Number.isFinite(p.weightsVersion) ? `学習v${Number(p.weightsVersion)}の重みで予測` : ""}</div>`
     : "";
-  return `${basisTop}${predUnlearnedLineHtml(p)}${predTierLineHtml(p)}${predConfidenceLineHtml(p)}${predFactorsLineHtml(p)}${predBasisLineHtml(p)}${similarLine}${marketLine}${predBlendLineHtml(p)}${predPreKickLineHtml(p)}${predScenarioLineHtml(p)}${predFreshnessLineHtml(p)}${extraHtml || ""}`;
+  return `${basisTop}${predUnlearnedLineHtml(p)}${predTierLineHtml(p)}${predConfidenceLineHtml(p)}${predFactorsLineHtml(p)}${predBasisLineHtml(p)}${similarLine}${marketLine}${predBlendLineHtml(p)}${predPreKickLineHtml(p)}${predScenarioLineHtml(p)}${predGoalsBlockHtml(p)}${predLineupBlockHtml(p)}${predFreshnessLineHtml(p)}${extraHtml || ""}`;
 }
 // 開いた「くわしく見る」は、カードを描き直しても(対決で予想を選んだあとなど)開いたままにする。
 const predOpenDetails = new Set(); // "hero:<試合ID>" / "detail:<試合ID>"
@@ -15549,6 +15758,69 @@ function predContentLineHtml(p) {
   // 見立ての文は「接戦(拮抗)・ロースコア寄り」のように2つの語を「・」で繋いだ形。語ごとに span で包むと辞書で訳せる
   const styleHtml = String(c.styleJa || "").split("・").map((x) => `<span>${escapeHtml(x)}</span>`).join("・");
   return `<div class="value-note" style="margin-top:2px;">🧪 <span>試合内容の見立て</span>: <strong>${styleHtml}</strong> ・ <span>合計</span> <strong>${Number(c.expTotalGoals).toFixed(1)}</strong><span>点見込み</span> ・ <span>2.5点以上</span> <strong>${Number(c.over25Pct)}%</strong> ・ <span>両チーム得点</span> <strong>${Number(c.bttsPct)}%</strong>${top ? ` ・ <span>最有力</span> <strong>${escapeHtml(String(top.scoreline))}</strong>(${Number(top.pct)}%)` : ""} <span style="opacity:.75;">(<span>${calNote}</span>)</span></div>`;
+}
+// ---- v105 L/N「得点の見込み」「予想スタメン」(サーバーが記録した値をそのまま出す。記録に無い試合は何も出さない) ----
+const V105_POS = { G: "GK", D: "DF", M: "MF", F: "FW" };
+function v105Num(v) { return v !== null && v !== undefined && v !== "" && typeof v !== "boolean" && Number.isFinite(Number(v)) ? Number(v) : null; }
+function predGoalsBlockHtml(p) {
+  const s = p && p.scorers;
+  if (!s) return "";
+  const homeName = escapeHtml((p.home && p.home.name) || "ホーム");
+  const awayName = escapeHtml((p.away && p.away.name) || "アウェイ");
+  const chk = s.check || null;
+  const scored = new Set(chk && Array.isArray(chk.scored) ? chk.scored.map(Number) : []);
+  const parts = [];
+  const fg = s.firstGoal;
+  if (fg && v105Num(fg.homePct) !== null && v105Num(fg.awayPct) !== null && v105Num(fg.nonePct) !== null) {
+    const verdict = (chk && chk.firstGoal && (chk.firstGoal.hit === 0 || chk.firstGoal.hit === 1)) ? (chk.firstGoal.hit === 1 ? VZ.pill("hit", "当たり") : VZ.pill("miss", "外れ")) : "";
+    parts.push(`<div class="v105-lab"><span>先制点(どちらが先に取るか)</span>${verdict}</div>${VZ.prob3(v105Num(fg.homePct), v105Num(fg.nonePct), v105Num(fg.awayPct), { home: (p.home && p.home.name) || "ホーム", draw: "0−0", away: (p.away && p.away.name) || "アウェイ" })}`);
+  }
+  const hv = s.halves;
+  if (hv && v105Num(hv.firstGoalPct) !== null && v105Num(hv.secondGoalPct) !== null) {
+    const mm = (label, v) => `<div class="vz-mm-i"><div><span><span>${label}</span></span><b>${v}%</b></div>${VZ.meter(v, "acc")}</div>`;
+    parts.push(`<div class="vz-mm">${mm("前半に得点", v105Num(hv.firstGoalPct))}${mm("後半に得点", v105Num(hv.secondGoalPct))}</div>`);
+  }
+  const rows = (list) => {
+    if (!Array.isArray(list) || !list.length) return `<div class="value-note"><span>選手のデータが足りないため出していません</span></div>`;
+    return list.map((x) => {
+      const pct = v105Num(x.pct);
+      if (pct === null) return "";
+      const mark = scored.has(Number(x.id)) ? `<i class="vz-st vz-hit" aria-hidden="true">${VZ.IC.check}</i>` : "";
+      return `<div class="v105-sc-r"><div><span>${mark}${escapeHtml(String(x.name || ""))}<em>${V105_POS[x.pos] || ""}</em></span><b>${pct}%</b></div>${VZ.meter(pct, "acc")}</div>`;
+    }).join("");
+  };
+  if (Array.isArray(s.home) || Array.isArray(s.away)) {
+    parts.push(`<div class="v105-sc"><div class="v105-sc-col"><div class="v105-sc-h">${homeName}</div>${rows(s.home)}</div><div class="v105-sc-col"><div class="v105-sc-h">${awayName}</div>${rows(s.away)}</div></div>`);
+  }
+  if (!parts.length) return "";
+  const after = chk ? ` <span>✓ = 試合で得点した選手</span>` : "";
+  return `<div class="vz-fac v105-goals"><div class="vz-fac-h"><b>⚽ <span>得点の見込み</span></b><span>(<span>予想と同じ期待得点から計算</span>)</span></div>${parts.join("")}
+    <div class="vz-fac-note"><span>得点しそうな選手は、予想スタメンの選手の今季の得点と出場時間から、1点以上取る確率を計算しています。</span>${after}</div></div>`;
+}
+function predLineupBlockHtml(p) {
+  const L = p && p.lineup;
+  if (!L || (!L.home && !L.away)) return "";
+  const hitsTxt = (h) => (h && v105Num(h.hits) !== null && v105Num(h.predicted) !== null) ? `${v105Num(h.hits)}/${v105Num(h.predicted)}` : null;
+  // 当たりの数: 試合後の答え合わせ(実際の先発)を優先。無ければキックオフ前の確定スタメン
+  const src = L.check || L.confirmed || null;
+  const srcLabel = L.check ? "先発の的中" : "確定スタメンとの一致";
+  const pill = src ? [hitsTxt(src.home), hitsTxt(src.away)].filter(Boolean) : [];
+  const col = (side, name) => {
+    if (!side || !Array.isArray(side.players)) return `<div class="v105-xi-col"><div><span>${name}</span></div><div class="value-note"><span>直近の先発が分からないため出していません</span></div></div>`;
+    const h = src ? hitsTxt(side === L.home ? src.home : src.away) : null;
+    const list = side.players.map((x) => `<div class="v105-xi-p${x.doubtful ? " is-doubt" : ""}"><em>${V105_POS[x.pos] || ""}</em><span>${escapeHtml(String(x.name || "?"))}${x.doubtful ? ` <span class="value-note">(<span>出場が不確か</span>)</span>` : ""}</span></div>`).join("");
+    // 埋められなかった枠(欠場の代わりが、直近の先発にも選手の索引にもいなかった)は、空けたまま「分からない」と書く
+    const unfN = v105Num(side.unfilled);
+    const unf = unfN !== null && unfN > 0 ? `<div class="value-note v105-xi-unf"><span>あと${unfN}人は分かりません(直近の先発と選手のデータで埋められなかった枠)</span></div>` : "";
+    return `<div class="v105-xi-col"><div><span>${name}</span><small>${side.formation ? escapeHtml(String(side.formation)) : ""}${h ? ` ・ ${h}` : ""}</small></div>${list}${unf}</div>`;
+  };
+  const basis = (side) => side && side.basedOn ? side.basedOn : null;
+  const d = basis(L.home) || basis(L.away);
+  const unknownInj = [L.home, L.away].some((x) => x && x.unavailableBasis === "unknown");
+  const note = `<span>直近の先発をもとに、欠場の選手を外して作った予想です。</span>${unknownInj ? ` <span>怪我人の情報を取得できなかったチームは、直近の先発のままです。</span>` : ""}`;
+  return `<details class="v105-xi"><summary>📋 <span>予想スタメン</span>${pill.length ? `${VZ.pill("info", `<span>${srcLabel}</span> ${pill.join(" ・ ")}`, { html: true })}` : ""}</summary>
+    <div class="v105-xi-grid">${col(L.home, escapeHtml((p.home && p.home.name) || "ホーム"))}${col(L.away, escapeHtml((p.away && p.away.name) || "アウェイ"))}</div>
+    <div class="vz-fac-note">${note}${d ? ` <span class="value-note">(${escapeHtml(hlDateLabel(String(d)) || String(d))})</span>` : ""}</div></details>`;
 }
 function predScenarioLineHtml(p) {
   if (!p) return "";
@@ -17062,12 +17334,111 @@ function clubIco(x, cls) {
 //   ・予想カードが先 → 反省タブ読込後にこの関数が直接リンクを書き換える
 //   追加の通信は無し(既存の /api/reflections 読み出しの結果を使い回すだけ)。
 // (reflHeadlineForHero / reflHeadlineState の宣言は、最初に使う renderAiAccuracyWidget の前へ移した=v104.2)
+// ---- v103.1(2026年12月12日・利用者の決定「見出しを『直近30日』にして、1週間の数字とその期間の引き分けの割合を横に並べる」) ----
+//   見出しの数字は、サーバーが毎日の学習のあとに保存した「直近30日」の集計(/api/reflections の headline。答え合わせをした日で数える)。
+//   これまでの「直近300件」は、予想の数が増えて約1週間ぶんになり、引き分けの多い週に大きく下がって見えていた。
+//   集計がまだ無い(古いサーバー・アップロードの直後で作る前)・読めないときは null を返し、これまでの直近300件の見出しのまま(劣化なし)。
+function headlineView30(h) {
+  if (!h || h.available !== true || !h.d30 || !h.d7) return null;
+  const key = h.scope === "learned" ? "learned" : h.scope === "official" ? "official" : null;
+  if (!key) return null;
+  const okNum = (v) => v !== null && v !== undefined && v !== "" && Number.isFinite(Number(v));
+  const m = h.d30[key], w = h.d7[key];
+  if (!m || !(Number(m.n) > 0) || !okNum(m.hitRatePct) || !okNum(m.hits)) return null;
+  const days = (x, def) => (x && Number.isInteger(Number(x.coveredDays)) && Number(x.coveredDays) > 0) ? Number(x.coveredDays) : def;
+  // v106(12/16・利用者の決定): 自信のある予想(AIが予想を出した時点でランク S・A・B を付けた試合)。
+  //   サーバーが「見出しは自信のある予想」(main = "confident")と言っていて、数字がそろっているときだけ、2つ並べる形(duo)にする。
+  //   自信のある予想が少ない期間・古いサーバー(main が無い)は duo = false = これまでの見出しのまま。
+  const confOf = (x) => {
+    const c = x && x.confident;
+    if (!c || !(Number(c.n) > 0) || !okNum(c.hitRatePct) || !okNum(c.hits)) return null;
+    const v = { n: Number(c.n), hits: Number(c.hits), hitRatePct: Number(c.hitRatePct) };
+    return (v.hits >= 0 && v.hits <= v.n) ? v : null;
+  };
+  const conf30 = (key === "learned" && h.main === "confident") ? confOf(h.d30) : null;
+  const duo = !!(conf30 && conf30.n <= Number(m.n));
+  return {
+    mode: "d30", scope: key,
+    duo, confident: duo ? conf30 : null,
+    hitRatePct: Number(m.hitRatePct), hits: Number(m.hits), n: Number(m.n),
+    drawSharePct: okNum(m.drawSharePct) ? Number(m.drawSharePct) : null,
+    days: days(h.d30, 30), partial: h.d30.partial === true,
+    fromDate: h.d30.fromDate || null, toDate: h.d30.toDate || null,
+    week: (w && Number(w.n) > 0 && okNum(w.hitRatePct) && okNum(w.hits))
+      ? { n: Number(w.n), hits: Number(w.hits), hitRatePct: Number(w.hitRatePct), drawSharePct: okNum(w.drawSharePct) ? Number(w.drawSharePct) : null,
+        predDraws: okNum(w.predDraws) ? Number(w.predDraws) : null, days: days(h.d7, 7), partial: h.d7.partial === true,
+        confident: duo ? confOf(h.d7) : null }
+      : { n: 0, days: days(h.d7, 7), partial: h.d7.partial === true, confident: null },
+    win: h.d30, // AIの反省の内訳・よく外す理由・件数(直近30日)に使う
+  };
+}
+/** v103.1: 期間の日数(ふつうは30。記録の保存の上限で届かないときは、実際に数えた日数)。画面の文は「直近⦿日」の形で書く(訳の型と取り出しの検査が、そのまま当たるように) */
+function hlDays(hb) { return Number(hb && hb.days) || 30; }
+/** v103.1: "YYYY-MM-DD"(日本時間の日付)を、画面の言語の「月/日」に */
+function hlDateLabel(key) {
+  if (typeof key !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(key)) return "";
+  const d = new Date(`${key}T12:00:00+09:00`);
+  return Number.isFinite(d.getTime()) ? uiFmtDate(d, { timeZone: "Asia/Tokyo", month: "numeric", day: "numeric" }) : "";
+}
+/** v103.1: 見出しの下の板。見出し「直近1週間」の下に、その1週間の「的中率」と「引き分けの割合」を横に並べる。30日の見出しのときだけ出す */
+function accWeekPanelHtml(hb, opts) {
+  if (!hb || hb.mode !== "d30") return "";
+  const wk = hb.week || { n: 0, days: 7 };
+  const has = Number(wk.n) > 0;
+  const items = [
+    { label: "的中率", value: has ? String(wk.hitRatePct) : "-", unit: has ? "%" : "", sub: has ? `${Number(wk.n)}件中${Number(wk.hits)}件的中` : "答え合わせした試合がありません" },
+    { label: "引き分けの割合",
+      value: (has && wk.drawSharePct !== null) ? String(wk.drawSharePct) : "-", unit: (has && wk.drawSharePct !== null) ? "%" : "",
+      sub: hb.drawSharePct !== null ? `直近${hlDays(hb)}日は${hb.drawSharePct}%` : "" },
+  ];
+  // AIは引き分けをほとんど予想しない(予想の選び方による)。引き分けの多い週に的中率が下がる理由を、実測の件数で1行だけ添える
+  let note = "";
+  if (has && !wk.partial && wk.predDraws !== null) {
+    note = wk.predDraws <= wk.n * 0.05
+      ? `AIが引き分けを予想するのはまれです(直近1週間は${Number(wk.n)}試合中${Number(wk.predDraws)}試合)。引き分けが多い週は、そのぶん的中率が下がります。`
+      : `直近1週間にAIが引き分けを予想したのは、${Number(wk.n)}試合中${Number(wk.predDraws)}試合です。`;
+  }
+  // 期間の見出し(ふつうは「直近1週間」。記録の保存の上限で7日に届かないときは、実際に数えた日数)
+  const head = wk.partial ? `直近${Number(wk.days)}日` : "直近1週間";
+  // v106: 2つ並べる見出しのときは、1週間の板も上と同じ並び(左 = 自信のある予想 / 右 = 全試合)。その下に、引き分けの割合を1行で
+  //   (その週に自信のある予想が無ければ「-」。ホームのカードでは、引き分けの説明の1行は出さない = 下に「ランク」の説明を出すため。AIの反省では、これまでどおり出す)
+  if (hb.duo) {
+    const wc = wk.confident || null;
+    const duoItems = [
+      { label: "自信のある予想", value: wc ? String(wc.hitRatePct) : "-", unit: wc ? "%" : "", sub: wc ? `${Number(wc.n)}件中${Number(wc.hits)}件的中` : "答え合わせした試合がありません" },
+      { label: "全試合", value: items[0].value, unit: items[0].unit, sub: items[0].sub },
+    ];
+    const dr = items[1];
+    const drawRow = `<div class="acc-week-draw"><span>引き分けの割合</span><b>${escapeHtml(dr.value)}${dr.unit ? `<small>${dr.unit}</small>` : ""}</b>${dr.sub ? `<em><span>${escapeHtml(dr.sub)}</span></em>` : ""}</div>`;
+    return `<div class="acc-week acc-week-duo"><div class="acc-week-h">${head}</div>${VZ.kpi(duoItems, "vz-sm")}${drawRow}${(note && !(opts && opts.noNote)) ? `<div class="acc-week-note">${escapeHtml(note)}</div>` : ""}</div>`;
+  }
+  return `<div class="acc-week"><div class="acc-week-h">${head}</div>${VZ.kpi(items, "vz-sm")}${note ? `<div class="acc-week-note">${escapeHtml(note)}</div>` : ""}</div>`;
+}
+/** v106: 見出しの2つの数字。左 = 自信のある予想(ランク S・A・B)・右 = 全試合(同じ期間・同じ大会。自信なしも含む)。それぞれ 的中率・件数・的中と外れの棒 */
+function accDuoHtml(hb) {
+  if (!hb || !hb.duo || !hb.confident) return "";
+  const col = (labelHtml, v, side) => {
+    const hits = Number(v.hits), n = Number(v.n);
+    return `<div><span class="acc-duo-l">${labelHtml}</span><strong class="acc-fig${side ? " acc-fig-side" : ""}">${Number(v.hitRatePct)}<small>%</small></strong><span class="acc-duo-s"><span>${n}件中${hits}件的中</span></span><div class="acc-duo-b">${VZ.seg([{ cls: "hit", value: hits }, { cls: "miss", value: n - hits }])}</div></div>`;
+  };
+  return `<div class="acc-duo">${col(`<span>自信のある予想</span><small><span>(ランク S・A・B)</span></small>`, hb.confident, false)}${col(`<span>全試合</span><small><span>(自信なしも含む)</span></small>`, hb, true)}</div>`;
+}
+/** v106: 「自信のある予想」が何を指すかの説明。short = ホームのカード(1行)・それ以外 = AIの反省の見出しの下 */
+function accDefHtml(short) {
+  return short
+    ? `<span>ランクは、試合の前にAIが付けたものです(結果を見てから付け直しません)。</span>`
+    : `<span>自信のある予想 = 試合の前に、AIがランク S・A・B を付けた予想です(結果を見てから付け直しません)。「自信なし」の試合は、全試合の数字にだけ入ります。</span>`;
+}
 function accuracyHeadlineHtml() {
   const hb = reflHeadlineForHero;
   const title = `🎯 <strong class="acc-title"><span>このAIの的中率(実測)</span></strong>`;
   if (hb && (hb.hitRatePct != null && hb.hitRatePct !== "" && Number.isFinite(Number(hb.hitRatePct))) && Number(hb.n) > 0) {
     const scope = hb.scope === "learned" ? "学習した大会の公式戦" : "公式戦";
-    return `${title}: <strong class="acc-fig">${Number(hb.hitRatePct)}<small>%</small></strong><span class="value-note acc-note"><span>${Number(hb.n)}件中${Number(hb.hits)}件的中</span> ・ <span>${scope}</span></span>`;
+    // v103.1: 30日の見出しのときは、数えた期間を先頭に出す(「直近30日 ・ 941件中498件的中 ・ 学習した大会の公式戦」)
+    const span = hb.mode === "d30" ? `<span>直近${hlDays(hb)}日</span> ・ ` : "";
+    // v106: 2つ並べるときは、ここは題と「期間 ・ 対象」だけ。数字は下の段(accuracySplitHtml)に、自信のある予想と全試合を横に並べて出す
+    if (hb.duo) return `${title}<span class="value-note acc-note">${span}<span>${scope}</span></span>`;
+    return `${title}: <strong class="acc-fig">${Number(hb.hitRatePct)}<small>%</small></strong><span class="value-note acc-note">${span}<span>${Number(hb.n)}件中${Number(hb.hits)}件的中</span> ・ <span>${scope}</span></span>`;
   }
   if (reflHeadlineState === "failed") return `${title}<span class="value-note acc-note"><span>取得できませんでした</span></span>`;
   if (reflHeadlineState === "loading") return `${title}<span class="value-note acc-note"><span>読み込み中…</span></span>`;
@@ -17079,7 +17450,9 @@ function accuracySplitHtml() {
   if (!hb || !(hb.hits != null && hb.hits !== "" && Number.isFinite(Number(hb.hits))) || !(Number(hb.n) > 0)) return "";
   const hits = Number(hb.hits), misses = Number(hb.n) - hits;
   if (!(misses >= 0)) return "";
-  return `${VZ.seg([{ cls: "hit", value: hits }, { cls: "miss", value: misses }])}<div class="vz-hm"><span><i class="vz-st vz-hit" aria-hidden="true">${VZ.IC.check}</i><span>的中</span><b>${hits}</b><span>件</span></span><span><i class="vz-st vz-miss" aria-hidden="true">${VZ.IC.cross}</i><span>外れ</span><b>${misses}</b><span>件</span></span></div>`;
+  // v106: 2つ並べるとき(自信のある予想 / 全試合)。的中と外れの棒は、それぞれの数字の下に付く
+  if (hb.duo) return `${accDuoHtml(hb)}${accWeekPanelHtml(hb, { noNote: true })}<div class="acc-def">${accDefHtml(true)}</div>`;
+  return `${VZ.seg([{ cls: "hit", value: hits }, { cls: "miss", value: misses }])}<div class="vz-hm"><span><i class="vz-st vz-hit" aria-hidden="true">${VZ.IC.check}</i><span>的中</span><b>${hits}</b><span>件</span></span><span><i class="vz-st vz-miss" aria-hidden="true">${VZ.IC.cross}</i><span>外れ</span><b>${misses}</b><span>件</span></span></div>${accWeekPanelHtml(hb)}`;
 }
 function applyReflHeadlineToAccuracyCard() {
   const el = document.getElementById("aiAccuracyHeadline");
@@ -17091,7 +17464,12 @@ function applyReflHeadlineToHeroLink() {
   const link = document.getElementById("predsToReflectionsLink");
   const hb = reflHeadlineForHero;
   if (!link || !hb || !(hb.hitRatePct != null && hb.hitRatePct !== "" && Number.isFinite(Number(hb.hitRatePct)))) return;
-  link.textContent = `🙈 実測の的中率 ${Number(hb.hitRatePct)}%(${Number(hb.hits)}/${Number(hb.n)}件)— 外れも含む全試合の採点記録を見る`;
+  // v106: 2つ並べるときは、自信のある予想の数字を先に、全試合の数字を続けて書く
+  link.textContent = (hb.duo && hb.confident)
+    ? `🙈 自信のある予想の的中率 ${Number(hb.confident.hitRatePct)}%(直近${hlDays(hb)}日・${Number(hb.confident.hits)}/${Number(hb.confident.n)}件)・全試合 ${Number(hb.hitRatePct)}% — 外れも含む全試合の採点記録を見る`
+    : hb.mode === "d30"
+    ? `🙈 実測の的中率 ${Number(hb.hitRatePct)}%(直近${hlDays(hb)}日・${Number(hb.hits)}/${Number(hb.n)}件)— 外れも含む全試合の採点記録を見る`
+    : `🙈 実測の的中率 ${Number(hb.hitRatePct)}%(${Number(hb.hits)}/${Number(hb.n)}件)— 外れも含む全試合の採点記録を見る`;
 }
 async function renderReflectionsCard() {
   const el = document.getElementById("reflectionsBody");
@@ -17134,76 +17512,126 @@ async function renderReflectionsCard() {
   //   learnedSummaryが無い旧サーバー応答では、従来どおり混合値を見出しに出す(劣化なし)。
   const lsHead = (d.learnedSummary && d.learnedSummary.learned && Number(d.learnedSummary.learned.n) > 0)
     ? d.learnedSummary.learned : null;
+  // v103.1: 見出しは「直近30日」(サーバーが毎日の学習のあとに保存した集計)。無いときは、これまでの直近300件のまま
+  const h30 = headlineView30(d.headline);
+  const W30 = h30 ? h30.win : null;
   // v76(還元B): 見出しに使うのと同じ数字を、ホームの予想カードのリンクにも反映する
-  reflHeadlineForHero = lsHead
+  reflHeadlineForHero = h30 || (lsHead
     ? { hitRatePct: lsHead.hitRatePct, hits: lsHead.hits, n: lsHead.n, scope: "learned" }
-    : ((off && off.n > 0) ? { hitRatePct: off.hitRatePct, hits: off.hits, n: off.n, scope: "official" } : null);
+    : ((off && off.n > 0) ? { hitRatePct: off.hitRatePct, hits: off.hits, n: off.n, scope: "official" } : null));
   reflHeadlineState = reflHeadlineForHero ? "ok" : "none";
   applyReflHeadlineToHeroLink();
   applyReflHeadlineToAccuracyCard(); // v104.2: ホームの的中率カードの見出しにも同じ数字を出す
   const ls = d.learnedSummary || null;
-  if (off && off.n > 0) {
+  if (h30 || (off && off.n > 0)) {
     // v104.3: 見出しの数字は濃い帯に大きく(主役は従来どおり: 学習した大会があればその数字、無ければ公式戦全体)。
-    const hb = lsHead || off;
+    // v103.1: 直近30日の集計があれば、その数字(主役の決まりは同じ: 学習した大会の公式戦。まだ無ければ公式戦全体)
+    const hb = h30 || lsHead || off;
+    const learnedHead = h30 ? h30.scope === "learned" : !!lsHead;
+    const refN = h30 ? Number(W30.unofficial && W30.unofficial.n) || 0 : Number(off.referenceN) || 0;
     const hbHits = Number(hb.hits), hbN = Number(hb.n);
     const split = (hbN > 0 && hbHits >= 0 && hbN - hbHits >= 0)
       ? `${VZ.seg([{ cls: "hit", value: hbHits }, { cls: "miss", value: hbN - hbHits }])}<div class="vz-hm"><span><i class="vz-st vz-hit" aria-hidden="true">${VZ.IC.check}</i><span>的中</span><b>${hbHits}</b><span>件</span></span><span><i class="vz-st vz-miss" aria-hidden="true">${VZ.IC.cross}</i><span>外れ</span><b>${hbN - hbHits}</b><span>件</span></span></div>`
       : "";
     parts.push(`<div class="vz-hero vz-hero-ink vz-panel">${VZ.pitchDeco()}
-      <div class="vz-fig-label"><span>${lsHead ? "学習した大会の的中率(勝敗)" : "公式戦の的中率(勝敗)"}</span></div>
-      <div class="vz-fig">${Number(hb.hitRatePct)}<small>%</small></div>
-      <div class="vz-fig-sub"><span>(${hbHits}/${hbN}件)</span>${off.referenceN ? ` <span>・ほかに親善試合など参考扱いが${Number(off.referenceN)}件</span>` : ""}</div>
-      ${split}
+      <div class="vz-fig-label"><span>${learnedHead ? "学習した大会の的中率(勝敗)" : "公式戦の的中率(勝敗)"}</span>${h30 ? ` ・ <span>直近${hlDays(h30)}日</span>` : ""}</div>
+      ${(h30 && h30.duo)
+    ? `${accDuoHtml(h30)}${refN ? `<div class="vz-fig-sub"><span>ほかに親善試合など参考扱いが${refN}件</span></div>` : ""}`
+    : `<div class="vz-fig">${Number(hb.hitRatePct)}<small>%</small></div>
+      <div class="vz-fig-sub"><span>(${hbHits}/${hbN}件)</span>${refN ? ` <span>・ほかに親善試合など参考扱いが${refN}件</span>` : ""}</div>
+      ${split}`}${h30 ? accWeekPanelHtml(h30) : ""}
     </div>`);
     // ---- v92(2026年9月18日・利用者の承認「開示だけ追加」): この成績の「窓」を見出しの直下に明記 ----
     //   数字は答え合わせ済みの直近300件のローリング窓(累計ではない)。数字は一切変えず、1行足すだけ。
     //   古いサーバー応答(windowNoteJaが無い)では何も出さない=劣化なし。
-    if (off.windowNoteJa) {
+    if (h30) {
+      // v103.1: 30日の見出しの期間(答え合わせをした日で数える)。記録の保存の上限で30日に届かないときは、その旨も出す
+      const from = hlDateLabel(h30.fromDate), to = hlDateLabel(h30.toDate);
+      parts.push(`<div class="value-note vz-under"><span>答え合わせをした日で数えた、直近${hlDays(h30)}日の成績です(毎日の学習のあとに更新。累計ではありません)。</span>${h30.partial ? ` <span>記録の保存の上限のため、30日に届いていません。</span>` : ""}${from && to ? ` <span class="vz-period">(<span>${esc(from)}</span>〜<span>${esc(to)}</span>)</span>` : ""}</div>`);
+      // v106: 2つ並べるときは、「自信のある予想」が何を指すかを1行で(予想を出した時点のランク。あとから付け直さない)
+      if (h30.duo) parts.push(`<div class="value-note vz-under">${accDefHtml()}</div>`);
+    } else if (off.windowNoteJa) { // (ここに来るのは 30日の集計が無いとき = 上の条件で off があるとき)
       parts.push(`<div class="value-note vz-under">${esc(off.windowNoteJa)}</div>`);
     }
     // ---- v70(2026年8月28日・利用者のご要望): 勝敗だけでなく「何対何」まで当てた率も並べて出す ----
     //   上の数字は勝敗(ホーム勝ち/引き分け/アウェイ勝ち)だけの的中率。スコア完全一致は別物なので、混ざらないよう両方を明記する。
-    const offSl = off.scoreline || null;
+    const offSl = (off && off.scoreline) || null;
+    // v103.1: 30日の見出しのときは、学習していない大会・スコアまで的中も直近30日の数字(説明の文は、これまでと同じもの)
+    const unl = h30 ? W30.unlearned : (ls && ls.unlearned);
+    const sl = h30 ? W30.scoreline : offSl;
     const kp = [];
-    if (lsHead && ls && ls.unlearned && Number(ls.unlearned.n) > 0) kp.push({ label: "学習していない大会(参考)", value: Number(ls.unlearned.hitRatePct), unit: "%", sub: `(${Number(ls.unlearned.hits)}/${Number(ls.unlearned.n)}件)` });
-    if (offSl && Number(offSl.n) > 0 && offSl.hitRatePct !== null && offSl.hitRatePct !== undefined) kp.push({ label: "スコアまで的中(何対何)", value: Number(offSl.hitRatePct), unit: "%", sub: `(${Number(offSl.hits)}/${Number(offSl.n)}件)` });
+    if (learnedHead && unl && Number(unl.n) > 0) kp.push({ label: "学習していない大会(参考)", value: Number(unl.hitRatePct), unit: "%", sub: `(${Number(unl.hits)}/${Number(unl.n)}件)` });
+    if (sl && Number(sl.n) > 0 && sl.hitRatePct !== null && sl.hitRatePct !== undefined) kp.push({ label: "スコアまで的中(何対何)", value: Number(sl.hitRatePct), unit: "%", sub: `(${Number(sl.hits)}/${Number(sl.n)}件)` });
     const stBest = d.streak && d.streak.official && (d.streak.official.best != null && d.streak.official.best !== "" && Number.isFinite(Number(d.streak.official.best))) ? Number(d.streak.official.best) : null;
     // この「最長」は、サーバーが保存している範囲の中での最長(これまでの全期間の記録ではない)。ホームの帯と同じ言葉「保存範囲内」を添える
     if (stBest !== null) kp.push({ label: "連続的中の最長", value: stBest, unit: "連続", sub: "(保存範囲内)" });
     if (kp.length) parts.push(`<div class="vz-under">${VZ.kpi(kp, "vz-sm")}</div>`);
-    if (offSl && Number(offSl.n) > 0 && offSl.hitRatePct !== null && offSl.hitRatePct !== undefined) {
-      parts.push(`<div class="value-note" style="margin-top:8px;">${esc(offSl.noteJa || "")}</div>`);
-    } else if (offSl) {
+    // v105 L/N: 予想スタメン・得点者の答え合わせ(サーバーが毎日の学習のあとに保存した直近30日の集計)。10件以上たまってから出す
+    const v5 = d.v105Checks || null;
+    const kp5 = [];
+    if (v5 && v5.lineup && Number(v5.lineup.teams) >= 10 && v105Num(v5.lineup.avgHits) !== null) kp5.push({ label: "予想スタメンの的中(平均)", value: v105Num(v5.lineup.avgHits), unit: "/11人", sub: `(${Number(v5.lineup.teams)}チーム・直近30日)` });
+    if (v5 && v5.scorers && Number(v5.scorers.matches) >= 10 && v105Num(v5.scorers.top3Pct) !== null) kp5.push({ label: "得点者の予想(上位3人に得点者)", value: v105Num(v5.scorers.top3Pct), unit: "%", sub: `(${Number(v5.scorers.matches)}試合・直近30日)` });
+    if (kp5.length) parts.push(`<div class="vz-under v105-kpi">${VZ.kpi(kp5, "vz-sm")}</div>`);
+    if (sl && Number(sl.n) > 0 && sl.hitRatePct !== null && sl.hitRatePct !== undefined) {
+      // 説明の文はサーバーの直近300件の側が持っている(同じ文)。30日のときに、300件の側に採点の記録が無ければ出さない
+      if (!h30) parts.push(`<div class="value-note" style="margin-top:8px;">${esc(offSl.noteJa || "")}</div>`);
+      else if (offSl && Number(offSl.n) > 0 && offSl.noteJa) parts.push(`<div class="value-note" style="margin-top:8px;">${esc(offSl.noteJa)}</div>`);
+    } else if (sl) {
       parts.push(`<div class="value-note" style="margin-top:8px;">スコアまで的中(何対何): まだ採点できる記録がありません。</div>`);
     }
-    parts.push(`<div class="value-note" style="margin:4px 0 0;">${esc(off.noteJa || "")}</div>`);
+    if (off) parts.push(`<div class="value-note" style="margin:4px 0 0;">${esc(off.noteJa || "")}</div>`);
   }
   // ---- v62: 学習した大会と、していない大会を分けて出す ----
   //   AIが過去試合を学習しているのは15大会だけ(v87③で12→15)。ハンガリーNB I・MLS等の
   //   予想も出し続けるが、実力は「同じ条件で測った数字」で見る。
   //   参考側の数字も必ず並べて出す(良く見せるための隠蔽をしない)。
-  if (ls && ((ls.learned && ls.learned.n > 0) || (ls.unlearned && ls.unlearned.n > 0))) {
+  // ---- v106: 自信ランクごとの内訳(直近30日・学習した大会の公式戦)。見出しの「自信のある予想」の中身と、「自信なし」の成績を並べて出す ----
+  //   数えているのは、予想を出した時点で記録に刻んだランク(サーバーの headline.d30.tiers)。刻印の無い記録は「ランクの記録なし」に分ける。
+  //   ランクの付いた記録が1件も無い(古いサーバー・集計がまだ無い)ときは出さない。
+  const tiers30 = (h30 && h30.scope === "learned" && W30 && W30.tiers && typeof W30.tiers === "object") ? W30.tiers : null;
+  if (tiers30) {
+    const TIER_ROWS = [["S", "S(確信)"], ["A", "A(有力)"], ["B", "B(やや優勢)"], ["skip", "自信なし"], ["none", "ランクの記録なし"]];
+    const tn = (k) => { const b = tiers30[k]; return (b && Number(b.n) > 0 && b.hitRatePct !== null && b.hitRatePct !== undefined && Number.isFinite(Number(b.hitRatePct))) ? b : null; };
+    const stamped = ["S", "A", "B", "skip"].some((k) => tn(k));
+    const trows = stamped ? TIER_ROWS.map(([k, label]) => { const b = tn(k); return b ? { name: label, value: `${Number(b.hitRatePct)}%`, sub: `${Number(b.hits)}/${Number(b.n)}`, pct: Number(b.hitRatePct), kind: (k === "skip" || k === "none") ? "ref" : "acc" } : null; }).filter(Boolean) : [];
+    if (trows.length) {
+      parts.push(`<div class="vz-divide">
+      <h3 class="vz-h3"><span>自信ランク別の内訳</span>(<span>直近${hlDays(h30)}日</span>)</h3>
+      ${VZ.rows(trows)}
+    </div>`);
+    }
+  }
+  // v103.1: 30日の見出しのときは、内訳も直近30日の数字(大会の数と説明の文は、これまでと同じもの)
+  const brkSrc = h30
+    ? { learned: W30.learned, unlearned: W30.unlearned, mixed: W30.official, showMixed: h30.scope === "learned" }
+    : { learned: ls && ls.learned, unlearned: ls && ls.unlearned, mixed: off, showMixed: !!lsHead };
+  if (ls && ((brkSrc.learned && brkSrc.learned.n > 0) || (brkSrc.unlearned && brkSrc.unlearned.n > 0))) {
     const rowOf = (label, b) => (b && b.n > 0) ? { name: label, value: `${Number(b.hitRatePct)}%`, sub: `${Number(b.hits)}/${Number(b.n)}`, pct: Number(b.hitRatePct), kind: "acc" } : null;
     // v71: 見出しを学習済み大会に譲ったときは、従来の混合値をこの内訳に移して出し続ける
     //   (数字を消さない。実力の数字と参考の数字の置き場所を入れ替えるだけ)。
     // v102: 大会の数は決め打ちにしない(サーバーが、保存済みの学習データに入っている大会を数えて返す)
     const learnedLabel = (ls.learnedCount != null && ls.learnedCount !== "" && Number.isFinite(Number(ls.learnedCount))) && Number(ls.learnedCount) > 0 ? `学習した大会(${Number(ls.learnedCount)}大会)` : "学習した大会(15大会)";
-    const brk = [rowOf(learnedLabel, ls.learned), rowOf("学習していない大会(参考)", ls.unlearned),
-      (lsHead && off && off.n > 0) ? rowOf("全大会混合(公式戦全体)", { n: off.n, hits: off.hits, hitRatePct: off.hitRatePct }) : null].filter(Boolean);
+    const mx = brkSrc.mixed;
+    const brk = [rowOf(learnedLabel, brkSrc.learned), rowOf("学習していない大会(参考)", brkSrc.unlearned),
+      (brkSrc.showMixed && mx && mx.n > 0) ? rowOf("全大会混合(公式戦全体)", { n: mx.n, hits: mx.hits, hitRatePct: mx.hitRatePct }) : null].filter(Boolean);
     parts.push(`<div class="vz-divide">
-      <h3 class="vz-h3"><span>大会別の内訳</span></h3>
+      <h3 class="vz-h3"><span>大会別の内訳</span>${h30 ? `(<span>直近${hlDays(h30)}日</span>)` : ""}</h3>
       ${VZ.rows(brk)}
       <div class="value-note" style="margin-top:10px;">${esc(ls.noteJa || "")}</div>
     </div>`);
   }
-  if (d.topReasons && d.topReasons.length) {
+  // v103.1: 30日の見出しのときは、よく外す理由も直近30日の集計
+  const reasonsSrc = h30 ? (Array.isArray(W30.topReasons) ? W30.topReasons : []) : (d.topReasons || []);
+  if (reasonsSrc.length) {
     // v92: この集計も上と同じ「直近300件」の窓から数えている。「累計」は誤りだったので訂正する。
     // v104.3: ラベルの並びを、多い順の棒に(棒の長さ=いちばん多い理由を100とした割合。件数は右に文字で出す)
-    const maxCount = Math.max(1, ...d.topReasons.map((r) => Number(r.count) || 0));
-    parts.push(`<div class="vz-divide"><h3 class="vz-h3"><span>よく外す理由(同じ期間の集計): </span></h3>${
-      VZ.rows(d.topReasons.map((r) => ({ name: r.labelJa, value: `${Number(r.count)}件`, pct: (Number(r.count) || 0) / maxCount * 100 })), { bar: true })}</div>`);
+    const maxCount = Math.max(1, ...reasonsSrc.map((r) => Number(r.count) || 0));
+    parts.push(`<div class="vz-divide"><h3 class="vz-h3"><span>${h30 ? `よく外す理由(直近${hlDays(h30)}日の集計): ` : "よく外す理由(同じ期間の集計): "}</span></h3>${
+      VZ.rows(reasonsSrc.map((r) => ({ name: r.labelJa, value: `${Number(r.count)}件`, pct: (Number(r.count) || 0) / maxCount * 100 })), { bar: true })}</div>`);
   }
-  parts.push(`<div class="vz-divide"><div class="value-note" style="margin-bottom:6px;">検証済み ${Number(d.resolvedCount) || 0}件のうち、的中 ${Number(d.hitCount) || 0}件・外れ ${Number(d.missCount) || 0}件。外れた試合を新しい順に並べています。</div>`);
+  parts.push(`<div class="vz-divide"><div class="value-note" style="margin-bottom:6px;">${(h30 && W30.all)
+    ? `直近${hlDays(h30)}日に答え合わせした${Number(W30.all.n) || 0}件のうち、的中 ${Number(W30.all.hits) || 0}件・外れ ${Number.isInteger(W30.misses) ? W30.misses : (Number(W30.all.n) || 0) - (Number(W30.all.hits) || 0)}件。外れた試合を新しい順に並べています。`
+    : `検証済み ${Number(d.resolvedCount) || 0}件のうち、的中 ${Number(d.hitCount) || 0}件・外れ ${Number(d.missCount) || 0}件。外れた試合を新しい順に並べています。`}</div>`);
   if (!d.items || !d.items.length) {
     parts.push(`<div class="value-note">直近の記録に、外した試合がありません(外れが出たら、隠さずここに並びます)。</div>`);
   } else {

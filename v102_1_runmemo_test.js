@@ -32,6 +32,9 @@ const isSeasonFetch = (c) => c[0] === "/fixtures" && keysOf(c[1]) === "league,se
 const isLeagueCheck = (c) => c[0] === "/leagues" && keysOf(c[1]) === "id";
 
 /** 提供元の模擬。呼ばれた問い合わせをすべて控える。従来の15大会だけ試合を返す(足した16リーグは「見つからない」) */
+// v106: まだ行われていない試合は返さない(本物の提供元も、先の日付の試合を「終わった試合」として返さない)。
+//   暦年のリーグの翌年の番号(2027)を取りに行っても、11月の時点では 0試合 = 何も変わらないことを確かめるため
+const FAKE_NOW_MS = Date.parse("2026-11-18T01:36:00.000Z");
 function createFakeApi() {
   const calls = [];
   const teamsOf = (leagueId) => [1, 2, 3, 4, 5, 6].map((k) => leagueId * 100 + k);
@@ -43,6 +46,7 @@ function createFakeApi() {
         if (i === j) continue;
         n++;
         const date = new Date(Date.UTC(params.season, hb.CALENDAR_YEAR_LEAGUE_IDS.has(params.league) ? 2 : 7, 1) + n * 3 * 86400000).toISOString();
+        if (Date.parse(date) > FAKE_NOW_MS) continue;
         out.push({ fixture: { id: params.league * 1000000 + (params.season % 100) * 10000 + n, date, status: { short: "FT" } },
           teams: { home: { id: ids[i], name: `T${ids[i]}` }, away: { id: ids[j], name: `T${ids[j]}` } },
           goals: { home: (i * 3 + j + n) % 4, away: (j * 2 + i + n) % 3 } });
@@ -95,7 +99,7 @@ function createFullMockRedis() {
   console.log("■ 1. ④-b には、実行中の記憶を通さない呼び出しを渡している");
   const src = fs.readFileSync(path.join(S, "learning", "dailyJob.js"), "utf8");
   await t("過去試合によるモデル調整(tuneModelOnHistory)に渡すのは、記憶を通さない呼び出し(rawCallApiFootball)", () => {
-    const m = src.match(/const tuneDeps = \{([^}]*)\};\s*\n\s*modelTuning = await tuneModelOnHistory\(tuneDeps, baseForTune, runAt, \{ dateKey, guardRecords \}\);/);
+    const m = src.match(/const tuneDeps = \{([^}]*)\};\s*\n\s*modelTuning = await tuneModelOnHistory\(tuneDeps, baseForTune, runAt, \{ dateKey, guardRecords, preA: preAForTune, observedSeasons: seasonsSeenToday \}\);/); // v105: A の採用前の重み(preA)も渡す・v106: その日の試合で見たシーズンの番号(observedSeasons)も渡す
     assert.ok(m, "呼び出しの形が変わっている");
     assert.strictEqual((src.match(/tuneModelOnHistory\(/g) || []).length, 1, "毎日の学習が、過去試合によるモデル調整を呼ぶ場所は1つだけ");
     assert.ok(/callApiFootball: rawCallApiFootball,/.test(m[1]), "記憶を通す呼び出しのまま: " + m[1].slice(0, 200));
@@ -121,6 +125,9 @@ function createFullMockRedis() {
   });
 
   console.log("■ 2. 毎日の学習(runDailyLearning)を実際にまわす");
+  // v106: 取り直しに要る数は 80 + 予備 2 = 82(これまでは 75 + 2)。何も設定しないと無料プランの想定(1日100件・うち学習に80件)で動き、
+  //   82件の取り直しを見送る。このテストが確かめたいのは「取り直しの応答を記憶に抱えない」ことなので、本番と同じ有料プランの枠で動かす
+  process.env.API_DAILY_BUDGET = "7500";
   const RUN = new Date("2026-11-18T01:36:00.000Z");
   const mock = createFullMockRedis();
   const api = createFakeApi();
@@ -129,21 +136,22 @@ function createFullMockRedis() {
     first = await dj.runDailyLearning({ callApiFootball: api.callApiFootball, resolveTeamId: async () => null, upstashEnabled: true, ...mock, now: () => RUN });
     hb.setActivatedLeagues([]);
     const seasonFetches = api.calls.filter(isSeasonFetch), leagueChecks = api.calls.filter(isLeagueCheck);
-    // 従来の15大会×5シーズン。同じ問い合わせを2回出していない
-    assert.strictEqual(seasonFetches.length, 75, `1シーズンぶんの取得が ${seasonFetches.length} 回`);
-    assert.strictEqual(new Set(seasonFetches.map((c) => JSON.stringify(c[1]))).size, 75, "同じシーズンを2回取りに行っている");
+    // 従来の15大会×5シーズン + v106 の5つ(J1 の古い3シーズン・暦年のリーグ = J1 とブラジルの翌年の番号)。同じ問い合わせを2回出していない
+    assert.strictEqual(seasonFetches.length, 80, `1シーズンぶんの取得が ${seasonFetches.length} 回`);
+    assert.strictEqual(new Set(seasonFetches.map((c) => JSON.stringify(c[1]))).size, 80, "同じシーズンを2回取りに行っている");
     assert.strictEqual(leagueChecks.length, 16); assert.strictEqual(new Set(leagueChecks.map((c) => c[1].id)).size, 16);
     const memoEligible = api.calls.filter((c) => MEMO_ENDPOINTS.includes(c[0])).length;
     const memo = first.apiRunMemo;
     assert.ok(memo && Number.isFinite(memo.misses) && Number.isFinite(memo.hits) && Number.isFinite(memo.entries), JSON.stringify(memo));
     // 提供元に届いた「記憶の対象の問い合わせ」=(記憶を通って初めて出たもの)+(記憶を通らなかったもの)
-    assert.strictEqual(memoEligible - memo.misses, 75 + 16, `記憶を通らなかった問い合わせは ${memoEligible - memo.misses} 件(取り直し75+照合16 = 91 のはず)`);
+    assert.strictEqual(memoEligible - memo.misses, 80 + 16, `記憶を通らなかった問い合わせは ${memoEligible - memo.misses} 件(取り直し80+照合16 = 96 のはず)`);
     assert.strictEqual(memo.entries, memo.misses, "失敗の無い実行では、記憶が抱える数 = 初めて出た問い合わせの数");
     // 学習データ
     const tune = first.modelTuning;
     assert.ok(tune && tune.datasetSize > 1500, JSON.stringify(tune && { n: tune.datasetSize, r: tune.reasonJa }));
     assert.strictEqual(tune.leaguesInDataset, 15);
-    assert.ok(/過去5シーズン×15リーグから2250試合を取得し、\d+件の学習データを作りました\(APIリクエスト75件\)。/.test(tune.datasetNoteJa), tune.datasetNoteJa);
+    // v106: 取りに行ったシーズンは 80(うち、暦年のリーグの翌年の番号 2つは 0試合)。試合があるのは 78シーズン×30試合
+    assert.ok(/^15リーグ・のべ80シーズンから2340試合を取得し、\d+件の学習データを作りました\(APIリクエスト80件\)。/.test(tune.datasetNoteJa), tune.datasetNoteJa);
     assert.ok(tune.leagueChecks && tune.leagueChecks.total === 16);
   });
   await t("取り直さない日(同じ日の再実行): ④-b は提供元を呼ばない。記憶を通らない問い合わせは0件で、ほかの段階の節約はこれまでどおり", async () => {

@@ -100,7 +100,9 @@ function mockStore() {
     const reasons = PM.classifyFailureReasons(record, record.weightsSnapshot);
     const dm = reasons.find((r) => r.id === "data_missing");
     assert.ok(dm, JSON.stringify(reasons.map((r) => r.id)));
-    assert.deepStrictEqual(dm.missingFeatures, ["xgDiff", "clubEloDiff"]);
+    // v105.1: クラブElo は「取りに行っても埋まらない」ので、データ不足に数えない(提供元の表に載っているかどうかで決まる。2026-08-30 から提供元が停止)
+    assert.deepStrictEqual(dm.missingFeatures, ["xgDiff"]);
+    assert.strictEqual(dm.basis, 2);
     assert.ok(reasons.filter((r) => r.id !== "data_missing").length <= 3);
     const ok = PM.classifyFailureReasons({ ...record, correct: true }, record.weightsSnapshot);
     assert.strictEqual(ok.length, 0, "当たった試合には理由を付けない");

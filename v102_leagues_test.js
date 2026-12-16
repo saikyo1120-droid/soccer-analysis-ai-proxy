@@ -284,18 +284,33 @@ const resetActivation = () => hb.setActivatedLeagues([]);
   });
 
   console.log("■ 5. シーズンの年の数え方");
-  await t("秋に始まるリーグは従来どおり。暦年のリーグ(J1・ブラジル・MLS・スウェーデン・ノルウェー)はその年が今のシーズンで、1〜6月は1つ多く持つ", () => {
+  await t("秋に始まるリーグは従来どおり。暦年のリーグ(J1・ブラジル・MLS・スウェーデン・ノルウェー)はその年が今のシーズンで、1〜6月は1つ多く持つ。v106: 7〜12月は翌年の番号も取りに行く", () => {
     assert.deepStrictEqual([...hb.CALENDAR_YEAR_LEAGUE_IDS].sort((a, b) => a - b), [71, 98, 103, 113, 253]);
     const eu = { id: 39 }, cal = { id: 253 };
     const at = (iso) => new Date(iso);
     assert.deepStrictEqual(hb.seasonsForLeague(eu, at("2026-11-17T19:17:00Z"), 5), [2026, 2025, 2024, 2023, 2022]);
-    assert.deepStrictEqual(hb.seasonsForLeague(cal, at("2026-11-17T19:17:00Z"), 5), [2026, 2025, 2024, 2023, 2022]);
+    // v106: 暦年のリーグの 7〜12月は、翌年の番号(2027)も取りに行く(J1 の 2026/27 は番号 2027。MLS などでは空の応答が返るだけ)
+    assert.deepStrictEqual(hb.seasonsForLeague(cal, at("2026-11-17T19:17:00Z"), 5), [2027, 2026, 2025, 2024, 2023, 2022]);
     assert.deepStrictEqual(hb.seasonsForLeague(eu, at("2027-02-10T19:17:00Z"), 5), [2026, 2025, 2024, 2023, 2022]);
     assert.deepStrictEqual(hb.seasonsForLeague(cal, at("2027-02-10T19:17:00Z"), 5), [2027, 2026, 2025, 2024, 2023, 2022], "2月に、始まったばかりの今年のシーズンを取りに行っていない");
     assert.deepStrictEqual(hb.seasonsForLeague(cal, at("2027-06-30T23:00:00Z"), 5), [2027, 2026, 2025, 2024, 2023, 2022]);
-    assert.deepStrictEqual(hb.seasonsForLeague(cal, at("2027-07-01T00:00:00Z"), 5), [2027, 2026, 2025, 2024, 2023]);
+    assert.deepStrictEqual(hb.seasonsForLeague(cal, at("2027-07-01T00:00:00Z"), 5), [2028, 2027, 2026, 2025, 2024, 2023]);
     assert.deepStrictEqual(hb.seasonsForLeague(eu, at("2027-07-01T00:00:00Z"), 5), [2027, 2026, 2025, 2024, 2023]);
     assert.deepStrictEqual(hb.seasonsForLeague({ id: 98 }, at("2027-01-05T00:00:00Z"), 5).length, 6);
+    // v106: J1 は、ほかのリーグより3シーズン多くさかのぼる(historySeasons)。番号の付き方(2026/27 = 2027)に合わせて、今季を必ず含む
+    const j1 = hb.DEFAULT_BACKFILL_LEAGUES.find((l) => l.id === 98);
+    assert.strictEqual(j1.historySeasons, 3);
+    assert.deepStrictEqual(hb.seasonsForLeague(j1, at("2026-12-16T00:00:00Z"), 5), [2027, 2026, 2025, 2024, 2023, 2022, 2021, 2020, 2019], "2026年12月の J1(今季 = 番号 2027)");
+    assert.deepStrictEqual(hb.seasonsForLeague(j1, at("2027-02-13T00:00:00Z"), 5), [2027, 2026, 2025, 2024, 2023, 2022, 2021, 2020, 2019], "2027年2月の J1(同じシーズンの後半)");
+    assert.deepStrictEqual(hb.seasonsForLeague(j1, at("2027-08-10T00:00:00Z"), 5), [2028, 2027, 2026, 2025, 2024, 2023, 2022, 2021, 2020], "2027年8月の J1(次のシーズン = 番号 2028)");
+    // ほかのリーグに historySeasons は無い(これまでどおりの数)
+    assert.deepStrictEqual(hb.DEFAULT_BACKFILL_LEAGUES.filter((l) => l.historySeasons !== undefined).map((l) => l.id), [98]);
+    // v106: その日の実際の試合で見た番号(observed)。一覧より新しく、今年 + 1 までのものだけ足す
+    assert.deepStrictEqual(hb.seasonsForLeague(eu, at("2026-11-17T19:17:00Z"), 5, { observed: [2027] }), [2027, 2026, 2025, 2024, 2023, 2022], "見た番号を足していない");
+    assert.deepStrictEqual(hb.seasonsForLeague(eu, at("2026-11-17T19:17:00Z"), 5, { observed: [2028] }), [2026, 2025, 2024, 2023, 2022], "今年 + 2 の番号を足した");
+    assert.deepStrictEqual(hb.seasonsForLeague(eu, at("2026-11-17T19:17:00Z"), 5, { observed: [2025, 2026, 2019, "x", null] }), [2026, 2025, 2024, 2023, 2022], "古い番号・読めない値を足した");
+    assert.deepStrictEqual(hb.seasonsForLeague(cal, at("2026-11-17T19:17:00Z"), 5, { observed: [2027] }), [2027, 2026, 2025, 2024, 2023, 2022], "同じ番号を2回入れた");
+    assert.deepStrictEqual(hb.seasonsForLeague(eu, at("2026-11-17T19:17:00Z"), 5, {}), [2026, 2025, 2024, 2023, 2022]);
     // 秋始まりの数え方は、従来の関数(modelTuning.seasonsToFetch)と同じ
     for (const iso of ["2026-11-17T00:00:00Z", "2027-02-10T00:00:00Z", "2027-07-01T00:00:00Z", "2027-06-30T00:00:00Z"]) {
       assert.deepStrictEqual(hb.seasonsForLeague(eu, at(iso), 5), mt.seasonsToFetch(at(iso), 5), iso);
@@ -313,18 +328,21 @@ const resetActivation = () => hb.setActivatedLeagues([]);
     const fetchedLeagues = [...new Set(api.calls.filter(([ep, p]) => ep === "/fixtures" && p.league).map(([, p]) => p.league))];
     assert.deepStrictEqual(fetchedLeagues, want, "取得したリーグ");
     for (const id of [271, 419, 103]) assert.ok(!fetchedLeagues.includes(id), `照合に通っていない ${id} を取得した`);
-    // リーグごとのシーズン: 暦年のリーグも秋始まりも、11月は 2026〜2022 の5つ
+    // リーグごとのシーズン: 秋始まりは、11月は 2026〜2022 の5つ。暦年のリーグは、翌年の番号(2027)も取りに行く(v106)。J1 は 2019年ぶんまで(v106)
     const seasonsOf = (id) => api.calls.filter(([ep, p]) => ep === "/fixtures" && p.league === id).map(([, p]) => p.season);
-    assert.deepStrictEqual(seasonsOf(253), [2026, 2025, 2024, 2023, 2022]); assert.deepStrictEqual(seasonsOf(39), [2026, 2025, 2024, 2023, 2022]);
+    assert.deepStrictEqual(seasonsOf(253), [2027, 2026, 2025, 2024, 2023, 2022]); assert.deepStrictEqual(seasonsOf(39), [2026, 2025, 2024, 2023, 2022]);
+    assert.deepStrictEqual(seasonsOf(98), [2027, 2026, 2025, 2024, 2023, 2022, 2021, 2020, 2019]);
     assert.strictEqual(ds.refreshed, true); assert.strictEqual(ds.saved, true);
     assert.deepStrictEqual(ds.meta.leagues, want);
-    assert.strictEqual(ds.meta.rowsVersion, hb.ROWS_VERSION); assert.strictEqual(hb.ROWS_VERSION, 4);
+    assert.strictEqual(ds.meta.rowsVersion, hb.ROWS_VERSION); assert.strictEqual(hb.ROWS_VERSION, 5); // v105: 5(試合の番号・ハーフタイム・事情・自前Elo)
     assert.strictEqual(ds.meta.droppedOldest, 0);
     assert.deepStrictEqual([ds.leagueChecks.total, ds.leagueChecks.ok, ds.leagueChecks.rejected, ds.leagueChecks.pending], [16, 13, 2, 1]);
     assert.deepStrictEqual(ds.meta.leagueChecks, ds.leagueChecks);
     assert.ok(ds.leagueCheckErrors.some((e) => /league=103/.test(e)));
-    assert.strictEqual(ds.meta.apiRequests, want.length * 5 + 15, "過去試合の取得+照合の通信");
-    assert.ok(new RegExp(`過去5シーズン×${want.length}リーグから`).test(ds.reasonJa), ds.reasonJa);
+    // v106: 取りに行くシーズンの数 = リーグ×5 + 暦年のリーグの翌年の番号(98・71・253・113 の4つ。103 は照合に通っていない)+ J1 の古い3シーズン
+    const pairs = want.length * 5 + 4 + 3;
+    assert.strictEqual(ds.meta.apiRequests, pairs + 15, "過去試合の取得+照合の通信");
+    assert.ok(new RegExp(`^${want.length}リーグ・のべ${pairs}シーズンから\\d+試合を取得し、`).test(ds.reasonJa), ds.reasonJa);
     // 学習した大会への反映(保存できたあと)
     assert.deepStrictEqual(hb.activeLeagueIds(), hb.DEFAULT_BACKFILL_LEAGUES.map((l) => l.id).filter((id) => want.includes(id)));
     assert.strictEqual(lc.LEARNED_LEAGUE_IDS.size, 28);
@@ -364,7 +382,7 @@ const resetActivation = () => hb.setActivatedLeagues([]);
     const ds = await mt.ensureDataset({ upstashEnabled: true, ...mock, callApiFootball: api.callApiFootball }, RUN);
     assert.strictEqual(ds.saved, true); assert.deepStrictEqual(ds.meta.leagues, CORE_IDS);
     assert.strictEqual(ds.leagueChecks.pending, 16); assert.strictEqual(lc.LEARNED_LEAGUE_IDS.size, 15);
-    assert.strictEqual(api.calls.filter(([ep, p]) => ep === "/fixtures" && p.league).length, 75);
+    assert.strictEqual(api.calls.filter(([ep, p]) => ep === "/fixtures" && p.league).length, 80); // v106: 15×5 + 暦年のリーグ(J1・ブラジル)の翌年の番号 2 + J1 の古い3シーズン
     resetActivation();
   });
   await t("取り直しに必要なリクエスト数は「リーグごとのシーズン数の合計+予備」。足りなければ見送り、既存のデータで学習する", async () => {
@@ -375,15 +393,16 @@ const resetActivation = () => hb.setActivatedLeagues([]);
     const budget = { canAfford: (n) => { asked.push(n); return n <= 16; } }; // 照合(1件ずつ)は払えるが、取り直しは払えない
     const ds = await mt.ensureDataset({ upstashEnabled: true, ...mock, callApiFootball: api.callApiFootball, apiBudget: budget }, RUN);
     assert.strictEqual(ds.refreshed, false);
-    assert.ok(asked.includes(31 * 5 + 2), `必要数の問い合わせ: ${[...new Set(asked)].join(",")}`);
-    assert.ok(/約157リクエストの余裕が無い/.test(ds.reasonJa), ds.reasonJa);
+    // v106: 31×5 + 暦年のリーグ5つの翌年の番号 + J1 の古い3シーズン + 予備2 = 165
+    assert.ok(asked.includes(31 * 5 + 5 + 3 + 2), `必要数の問い合わせ: ${[...new Set(asked)].join(",")}`);
+    assert.ok(/約165リクエストの余裕が無い/.test(ds.reasonJa), ds.reasonJa);
     assert.strictEqual(api.calls.filter(([ep]) => ep === "/fixtures").length, 0);
     assert.strictEqual(ds.leagueChecks.ok, 16, "見送った日も、照合の結果は返す");
     assert.strictEqual(lc.LEARNED_LEAGUE_IDS.size, 15, "取り込んでいないので、まだ学習済みではない");
-    // 2月(暦年のリーグが6シーズン)は 31×5+5+2
+    // 2月(暦年のリーグが6シーズン。翌年の番号は取りに行かない)は 31×5+5+3(J1 の古い3シーズン)+2
     asked = [];
     await mt.ensureDataset({ upstashEnabled: true, ...createMockRedis(), callApiFootball: createFakeApi(API_LEAGUES).callApiFootball, apiBudget: budget }, new Date("2027-02-10T19:17:00Z"));
-    assert.ok(asked.includes(31 * 5 + 5 + 2), `2月の必要数: ${[...new Set(asked)].join(",")}`);
+    assert.ok(asked.includes(31 * 5 + 5 + 3 + 2), `2月の必要数: ${[...new Set(asked)].join(",")}`);
     resetActivation();
   });
 
@@ -419,7 +438,7 @@ const resetActivation = () => hb.setActivatedLeagues([]);
     assert.ok(rows.length > 200, `行数 ${rows.length}`);
     const mock = createMockRedis();
     const res = await hb.saveDataset({ upstashEnabled: true, ...mock }, rows, { builtAt: "x", leagues: [39, 2] });
-    assert.strictEqual(res.saved, true); assert.strictEqual(res.meta.rowsVersion, 4);
+    assert.strictEqual(res.saved, true); assert.strictEqual(res.meta.rowsVersion, 5); // v105
     const back = await hb.loadDataset({ upstashEnabled: true, ...mock });
     assert.strictEqual(back.rows.length, rows.length); assert.strictEqual(back.failedShards, undefined);
     for (let i = 0; i < rows.length; i++) {
@@ -502,7 +521,9 @@ const resetActivation = () => hb.setActivatedLeagues([]);
       "画面のコードに 15大会 が残っている(古いサーバー向けの控えの1行だけのはず)");
     assert.ok(!html.includes("予測モデルは15大会"), "「このAIの予測モデルについて」に 15大会 が残っている");
     assert.ok(!html.includes("約200クラブ"), "「約200クラブ」の決め打ちが残っている");
-    assert.ok(html.includes("rowOf(learnedLabel, ls.learned)"));
+    // v103.1: 内訳の行は brkSrc(直近30日の集計があればその数字、無ければ従来どおり ls)から作る。学習した大会の行のラベルは、これまでどおり learnedLabel
+    assert.ok(html.includes("rowOf(learnedLabel, brkSrc.learned)"));
+    assert.ok(html.includes("{ learned: ls && ls.learned, unlearned: ls && ls.unlearned, mixed: off, showMixed: !!lsHead }"), "30日の集計が無いときの内訳が、従来の数字(ls)のままになっていない");
     // 新しい文の訳(型)がある
     for (const s of ['["学習した大会(⦿大会)", "Learned competitions ($1)"', "あとから加えた各国リーグ⦿大会)です。", "ブラジル・各国リーグ⦿大会を含む)の実試合⦿から", "(学習しているのは⦿大会)。参考予想として扱い"]) {
       assert.ok(html.includes(s), "訳の行が無い: " + s);

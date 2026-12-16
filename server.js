@@ -78,6 +78,12 @@ const dailyJobLib = require("./learning/dailyJob"); // v100: 過去試合によ�
 const { diagnoseZeroKnowledge, diagnoseZeroVerification, getRunHistory, buildEngineStatuses, classifyLearnErrors } = require("./learning/healthCheck");
 // 2026年8月・ご指示③: 特徴量生成の共通化(日次学習とオンデマンド分析でズレを起こさない)
 const { buildMatchFeatures } = require("./learning/featureEngine");
+const ownEloLib = require("./learning/ownElo"); // v105 G: 自前Elo(毎晩の過去試合の作り直しで保存した表)
+const contextFeaturesLib = require("./learning/contextFeatures"); // v105 F: 試合の事情(ダービーの印)
+const predictedLineupLib = require("./learning/predictedLineup"); // v105 L/E: 予想スタメン・先発11人の評価点(直前の観測・画面)
+const seasonRuleLib = require("./learning/seasonRule"); // v105: シーズンの数え方(暦年のリーグの 1〜6月に、終わった前のシーズンを取りに行かない)
+const leagueRuleLib = require("./learning/leagueRule"); // v105.1: チームの所属リーグの決め方(直近がカップ戦・欧州の大会でも、国内リーグの順位表を引く)
+const v105ChecksLib = require("./learning/v105Checks"); // v105 L/N: 答え合わせの集計(直近30日)
 // 2026年8月・優先順位⑤: 予測評価が「変わった時だけ」Memory Engineへ記録する。
 const { recordPredictionEvaluation, buildComparisonForResponse } = require("./memory/predictionMemory");
 // 2026年8月・完全自動Learning Cycle ⑧: 「本当に昨日より賢くなったのか」を数値で示す。
@@ -110,7 +116,7 @@ const { REGISTERED_TEAMS } = require("./learning/registeredTeams");
 const {
   computeGoalRateFeatures, computeFatigueFeature,
   fetchInjuryCountFeature, fetchStandingsFeature, fetchHeadToHeadFeature,
-  inferLeagueIdFromFixtures, computeHomeAwaySplit, fetchCoachCareer,
+  computeHomeAwaySplit, fetchCoachCareer,
   fetchLatestFormation, fetchTeamTopScorer, fetchTeamXgAverage,
 } = require("./learning/features");
 // リーグの知識(順位表・得点/アシストランキング)をクラブの質問から引くために使う
@@ -128,6 +134,7 @@ const matchupLib = require("./learning/matchupAnalysis");
 // v62: 学習した大会 / していない大会 の判定(的中率を同じ条件どうしで比べるため)
 const learnedComp = require("./learning/learnedCompetitions");
 const historicalBackfillLib = require("./learning/historicalBackfill"); // v102 ★2: 保存済みデータセットに入っている学習リーグの反映
+const headlineStatsLib = require("./learning/headlineStats"); // v103.1: 見出しの的中率(直近30日・直近1週間・引き分けの割合)
 const { TEAM_STATS_KEY, combineVolatility: _combineVolatility } = require("./learning/teamStats");
 const { buildEloByNorm: buildEloByNormMU, DAILY_KEY: CLUBELO_DAILY_KEY } = require("./learning/clubElo");
 const clubEloDiag = require("./learning/clubElo"); // v73: 診断エンドポイント用(probeDaily)
@@ -1989,14 +1996,15 @@ async function handlePlayerSeasonStats(query) {
   const safeEcho = (v) => String(v || "").replace(/[<>"'`&]/g, "").slice(0, 60);
   const seasonRaw = parseInt(query.get("season"), 10);
   const nowYear = new Date().getUTCFullYear();
-  const season = String(Number.isFinite(seasonRaw) && seasonRaw >= 2000 && seasonRaw <= nowYear + 1
+  const seasonExplicit = Number.isFinite(seasonRaw) && seasonRaw >= 2000 && seasonRaw <= nowYear + 1; // v105: シーズンを指定された問い合わせか
+  const season = String(seasonExplicit
     ? seasonRaw
     : guessSeason());
   if (!name) return { status: 400, body: { found: false, error: "name is required" } };
   // 名前の長さにも上限を設ける(異常に長い文字列で鍵を無限に増やせないように)
   if (name.length > 60) return { status: 400, body: { found: false, error: "name is too long" } };
 
-  const cacheKey = cacheKeyOf("season-stats", [name, team, teamEn, birth, season]);
+  const cacheKey = cacheKeyOf("season-stats", [name, team, teamEn, birth, season, seasonExplicit ? "explicit" : "auto"]); // v105: 指定の有無で答えが変わりうる
   const cached = cacheGet(cacheKey);
   if (cached) return { status: 200, body: cached };
 
@@ -2022,17 +2030,19 @@ async function handlePlayerSeasonStats(query) {
 
     let statsBlock = null, usedSeason = null;
     let sawWomensOnly = false; // v89: どのシーズンも女子大会の成績しか無かった場合の正直な理由分け
-    for (const s of candidateSeasons) {
+    // v105: 1シーズンぶんを調べる中身を関数にした(男子のクラブの成績のうち、出場のいちばん多いもの。無ければ null)。
+    //   判定はこれまでの繰り返しの中身と同じ(暦年のリーグの「その年」をもう1回確かめるのに同じ判定を使うため)
+    const clubBestOf = async (s) => {
       const data = await callApiFootball("/players", { id: player.id, season: s });
       const entry = (data.response || [])[0];
-      if (!entry || !entry.statistics || !entry.statistics.length) continue;
+      if (!entry || !entry.statistics || !entry.statistics.length) return null;
 
       // ---- v89(2026年9月9日・利用者の指摘「まだ女性の選手が混ざっています」) ----
       // 提供元がクラブの男子チームIDに女子部門の成績を紐づけている選手が本番で実測された。
       // 成績エントリーの中身(実際の出場大会名)で判定し、女子大会のエントリーは
       // 表示・考察の対象から外す(このサイトは男子サッカー専用)。
       const womensSplit = filterMensStatEntries(entry.statistics);
-      if (womensSplit.womensOnly) { sawWomensOnly = true; continue; }
+      if (womensSplit.womensOnly) { sawWomensOnly = true; return null; }
       entry.statistics = womensSplit.mens;
 
       // A player's statistics array can contain BOTH club-level entries (e.g. Arsenal)
@@ -2051,14 +2061,38 @@ async function handlePlayerSeasonStats(query) {
       const clubStats = nationality
         ? entry.statistics.filter((st) => !(st.team && st.team.name === nationality))
         : entry.statistics;
-      if (!clubStats.length) continue; // this season only has national-team entries - keep looking at earlier seasons
+      if (!clubStats.length) return null; // this season only has national-team entries - keep looking at earlier seasons
 
-      const best = clubStats.reduce(
+      return clubStats.reduce(
         (acc, cur) => ((cur.games.appearences || 0) > (acc.games.appearences || 0) ? cur : acc),
         clubStats[0]
       );
+    };
+    for (const s of candidateSeasons) {
+      const best = await clubBestOf(s);
+      if (!best) continue;
       if ((best.games.appearences || 0) > 0) { statsBlock = best; usedSeason = s; break; }
       if (!statsBlock) { statsBlock = best; usedSeason = s; } // keep as a fallback candidate, but keep looking for a season with actual appearances
+    }
+    // v105: 暦年のリーグ(MLS・ブラジルなど)は、年が変わればその年が「今季」。シーズンを指定されていない問い合わせで、
+    //   見つけた成績が暦年のリーグのものなら、今年の成績を1回だけ確かめ、出場があればそちらを見せる
+    //   (1〜6月に、終わった前の年の成績を「今季」と言わない。確かめられなかったときは、見つけた成績のまま)
+    // v106: 7〜12月は、翌年の番号も1回だけ確かめる(J1 の 2026/27 は、提供元の番号が 2027。番号 2026 は 2〜6月の特別大会で、
+    //   これまでは J1 の選手に、半年前の特別大会の成績を「今季」と見せていた)。翌年の番号が無いリーグでは、見つけた成績のまま
+    const yearNow = new Date().getUTCFullYear();
+    if (statsBlock && !seasonExplicit && statsBlock.league && seasonRuleLib.isCalendarYearLeague(statsBlock.league.id)) {
+      const newer = [];
+      if (yearNow > Number(usedSeason)) newer.push(yearNow);
+      const nextLabel = seasonRuleLib.nextLabelSeason(statsBlock.league.id, new Date());
+      if (nextLabel !== null && nextLabel > Number(usedSeason) && !newer.includes(nextLabel)) newer.push(nextLabel);
+      for (const ys of newer) {
+        try {
+          const bestNow = await clubBestOf(ys);
+          if (bestNow && (bestNow.games.appearences || 0) > 0) { statsBlock = bestNow; usedSeason = ys; }
+        } catch (e) {
+          console.warn("[season-stats] calendar_year_check_failed:", (e && (e.code || e.message)) || e);
+        }
+      }
     }
 
     if (!statsBlock) {
@@ -3115,8 +3149,13 @@ async function handleFixturesTodayUncached(query, opts) {
       const season = guessSeason();
       const results = await Promise.all(leaguesParam.map(async (leagueId) => {
         try {
-          const data = await callApiFootball("/fixtures", { date: today, league: leagueId, season, timezone: "Asia/Tokyo" }, fxCallOpts);
-          return data.response || [];
+          // v105: 暦年のリーグの 1〜6月は、空ならほかの年でも引く(その日の試合はどれか1つのシーズンにしか無い。それ以外のリーグは1回だけ)
+          const seasonList = seasonRuleLib.seasonCandidatesForDate(leagueId, Date.parse(`${today}T12:00:00Z`), () => season);
+          for (const s of seasonList) {
+            const data = await callApiFootball("/fixtures", { date: today, league: leagueId, season: s, timezone: "Asia/Tokyo" }, fxCallOpts);
+            if (data && Array.isArray(data.response) && data.response.length) return data.response;
+          }
+          return [];
         } catch (e) {
           return [];
         }
@@ -3437,6 +3476,46 @@ function buildPredictionBasis(record) {
   };
 }
 
+// ---- v105 L/N: 予想スタメン・得点者の予想(記録にあるものだけ。無い記録は null = 画面に出さない) ----
+//   選手の名前は提供元(API-Football)の表記のまま。確率・人数はすべて記録した値(作り直さない)。
+function lineupViewOf(record) {
+  const pl = record && record.predictedLineup;
+  const pk = record && record.preKick && record.preKick.xi;
+  if (!pl && !(pk && pk.hits)) return null;
+  const side = (x) => (x && Array.isArray(x.xi) ? {
+    formation: typeof x.fm === "string" ? x.fm : null,
+    basedOn: x.base && typeof x.base.d === "string" ? x.base.d.slice(0, 10) : null,
+    replaced: Number.isFinite(x.rep) ? x.rep : 0, unfilled: Number.isFinite(x.unf) ? x.unf : 0,
+    unavailableBasis: ["fixture", "recent", "none", "unknown"].includes(x.ub) ? x.ub : "none",
+    players: x.xi.map((p) => ({ name: typeof p[4] === "string" ? p[4] : null, pos: ["G", "D", "M", "F"].includes(p[1]) ? p[1] : null, doubtful: p[3] === 1, from: ["l", "p", "i"].includes(p[2]) ? p[2] : null })),
+  } : null);
+  const chk = record.lineupCheck || null;
+  const hitsOf = (h) => (h && Number.isFinite(h.hits) && Number.isFinite(h.predicted) ? { hits: h.hits, predicted: h.predicted } : null);
+  return {
+    home: pl ? side(pl.home) : null, away: pl ? side(pl.away) : null,
+    // 試合後(答え合わせ)・キックオフ前(確定スタメンの発表後)の「11人中◯人」
+    check: chk ? { home: hitsOf(chk.home), away: hitsOf(chk.away) } : null,
+    confirmed: (pk && pk.hits) ? { home: hitsOf(pk.hits.home), away: hitsOf(pk.hits.away) } : null,
+  };
+}
+function scorersViewOf(record) {
+  const sv = record && record.scorers;
+  if (!sv || sv.v !== 1) return null;
+  const list = (arr) => (Array.isArray(arr) ? arr.map((s) => ({ name: typeof s.name === "string" ? s.name : null, pos: ["G", "D", "M", "F"].includes(s.pos) ? s.pos : null, pct: Number.isFinite(s.pct) ? s.pct : null, id: Number.isFinite(s.id) ? s.id : null })) : null);
+  const sc = record.scorerCheck || null;
+  return {
+    home: list(sv.home), away: list(sv.away),
+    firstGoal: sv.firstGoal && Number.isFinite(sv.firstGoal.homePct) ? { homePct: sv.firstGoal.homePct, awayPct: sv.firstGoal.awayPct, nonePct: sv.firstGoal.nonePct } : null,
+    halves: sv.halves && Number.isFinite(sv.halves.firstGoalPct) ? { firstGoalPct: sv.halves.firstGoalPct, secondGoalPct: sv.halves.secondGoalPct, firstExp: sv.halves.firstExp, secondExp: sv.halves.secondExp } : null,
+    // 期待得点の出どころ: final = 公開している勝敗確率と整合する版 / lambda = モデルの期待得点
+    src: sv.src === "final" ? "final" : "lambda",
+    check: sc ? {
+      scored: sc.scorers && Array.isArray(sc.scorers.scored) ? sc.scorers.scored : null,
+      top3: sc.scorers && (sc.scorers.top3 === 0 || sc.scorers.top3 === 1) ? sc.scorers.top3 : null,
+      firstGoal: sc.firstGoal ? { actual: sc.firstGoal.actual, hit: sc.firstGoal.hit } : null,
+    } : null,
+  };
+}
 function buildTodayPredictionEntry(fixture, record, calibrationMap, contentModel, tierModel) {
   if (!fixture || !record) return null;
   // ---- v104.1 K: 自信ランク(S/A/B/自信なし)とそのランクの実績 ----
@@ -3543,6 +3622,9 @@ function buildTodayPredictionEntry(fixture, record, calibrationMap, contentModel
     ...buildScenarioFields(record),
     // v104 J: 試合内容の見立て(合計得点・2.5点以上・両チーム得点・スコア上位3・一言の見立て・較正の状態)
     content: contentView,
+    // v105 L/N: 予想スタメン・得点しそうな選手・先制点・前半/後半(記録にあるものだけ)と答え合わせ
+    lineup: lineupViewOf(record),
+    scorers: scorersViewOf(record),
     // v104.1 K: 自信ランクと、そのランクの実績(実測)
     tier: tierView,
     // v50: 市場ブレンドで判定した予想は、その内訳(市場◯%+AI◯%)を必ず開示する
@@ -4816,7 +4898,8 @@ async function maybeWatchLineups() {
         let lineups = { available: false, home: null, away: null };
         try {
           const resp = await callApiFootball("/fixtures/lineups", { fixture: rec.fixtureId }, { jobCall: true });
-          lineups = lineupWatchLib.extractLineups(resp, NaN, NaN, rec.homeTeamEn, rec.awayTeamEn);
+          // v105: チームの番号が記録にあれば番号で見分ける(無ければ、これまでどおり名前)
+          lineups = lineupWatchLib.extractLineups(resp, Number.isFinite(Number(rec.homeTeamId)) ? Number(rec.homeTeamId) : NaN, Number.isFinite(Number(rec.awayTeamId)) ? Number(rec.awayTeamId) : NaN, rec.homeTeamEn, rec.awayTeamEn);
         } catch (e) { /* 未発表・失敗は「未確定」として正直に扱う */ }
         // ② 直前オッズ: コンセンサス(設定時)→ API-Football 1社
         let freshImplied = null, oddsSource = null;
@@ -4841,7 +4924,20 @@ async function maybeWatchLineups() {
             if (mo) { freshImplied = impliedProbsPctLW(mo); oddsSource = { kind: "single", provider: "api-football" }; }
           } catch (e) { /* オッズ無しでも(スタメンが取れていれば)記録する */ }
         }
-        const preKick = lineupWatchLib.buildPreKick({ record: rec, lineups, freshImplied, oddsSource, nowMs });
+        // v105 L/E: 確定スタメンと予想スタメンの照合・先発11人の評価点(選手索引の今季の平均評価点。外部APIなし)
+        let xiPk = null;
+        try {
+          if (lineups && lineups.available) {
+            await ensurePlayerIndexLoaded();
+            const [ph, pa] = await Promise.all([
+              teamKnowledge.playersForTeam(Number(rec.homeTeamId), rec.homeTeamEn).catch(() => null),
+              teamKnowledge.playersForTeam(Number(rec.awayTeamId), rec.awayTeamEn).catch(() => null),
+            ]);
+            const ratingById = new Map([...predictedLineupLib.ratingMapOf(ph || []), ...predictedLineupLib.ratingMapOf(pa || [])]);
+            xiPk = lineupWatchLib.preKickXiOf(rec, lineups, ratingById);
+          }
+        } catch (e) { xiPk = null; console.log(`[lineupwatch] xi_failed fixture=${rec.fixtureId}: ${String((e && e.message) || e).slice(0, 80)}`); }
+        const preKick = lineupWatchLib.buildPreKick({ record: rec, lineups, freshImplied, oddsSource, nowMs, xi: xiPk });
         let updated = { ...rec, preKickTries: (rec.preKickTries || 0) + 1, ...(preKick ? { preKick } : {}) };
         // ---- v103 ★6: 関門が開いているときだけ、公式の予想を直前版に差し替える ----
         let promotedNow = false;
@@ -6119,6 +6215,9 @@ const learningDeps = {
   // 主力選手の平均評価点(特徴量 squadRatingDiff)。プロセス内の選手索引だけを引く(外部APIなし)
   // v104.1(総点検): 毎日の学習でも、選手索引を読み込んでから主力の平均評価点を引く(再起動直後の学習で特徴量が欠けない)
   squadRatingOf: async (teamId, nameHint) => { await ensurePlayerIndexLoaded(); return teamKnowledge.squadRatingForFeature(teamId, nameHint); },
+  // v105 L/E/N: 予想スタメン・先発11人の評価点・得点者の予想に使う選手索引(プロセス内の索引を引くだけ。外部APIなし)
+  playersOfTeam: async (teamId, nameHint) => { await ensurePlayerIndexLoaded(); return teamKnowledge.playersForTeam(teamId, nameHint); },
+  allIndexPlayers: async () => { await ensurePlayerIndexLoaded(); const r = getPlayerObjectsForKnowledge(); return Array.isArray(r.players) ? r.players : null; },
   // 動的クラブ宇宙(候補の記録・今日の採用・収集日の記録)
   dynamicUniverse,
   // ---- v99 ----
@@ -6289,7 +6388,9 @@ const knowledgeSource = createKnowledgeSource({
   // Engine v2で既に使っているのと同じ実データ取得関数をそのまま注入する
   // (新しいAPI呼び出しロジックを増やさず、既存の信頼できる関数を再利用)。
   fetchStandingsFeature: (...args) => fetchStandingsFeature(...args),
-  inferLeagueIdFromFixtures: (...args) => inferLeagueIdFromFixtures(...args),
+  // v105.1: 会話の「順位」「所属リーグの知識」「怪我人のシーズン」も、チームの国内リーグで引く
+  //   (これまでは直近の1試合の大会。直近が欧州の大会だったクラブは、その大会の順位を「リーグの順位」として答えていた)。
+  inferLeagueIdFromFixtures: (fixtures) => leagueRuleLib.teamLeagueIdOf(fixtures),
   // ---- 第5次監査で発見した「書きっぱなしの知識」の修正 ----
   //   優先順位⑥で毎日ためている順位表・得点/アシストランキングは
   //   knowledge:byTeam:league:◯◯ という別の名前空間へ保存されるが、
@@ -6548,20 +6649,28 @@ async function handleMatchAnalysis(query, clientIp, opts) {
   // vs ラ・リーガのバルセロナ)、アウェイ側の順位が誤ったリーグで検索され
   // 「見つからない」扱いになっていた。それぞれ自分自身のfixturesから
   // 推定したリーグIDを使うよう分離する。
-  const homeLeagueId = inferLeagueIdFromFixtures(homeForm.fixtures);
-  const awayLeagueId = inferLeagueIdFromFixtures(awayForm.fixtures);
+  // v105.1: 所属リーグは、チームの国内リーグ(毎日の学習の予想・学習の材料と同じ決め方。learning/leagueRule.js)。
+  //   これまでは「直近の1試合の大会」だったため、直近がカップ戦・欧州の大会だったクラブは、別の大会の順位表を引くか、見つからなかった。
+  //   この分析は「どの大会の試合か」が決まっていないので、それぞれの国内リーグで引く
+  //   (中断期間・シーズンの変わり目でも、これまでどおり最後の順位表を見せる。毎日の学習のカップ戦の予想だけが「45日以内」を確かめる)。
+  const lgPick = leagueRuleLib.leaguesForMatch({ homeFixtures: homeForm.fixtures || [], awayFixtures: awayForm.fixtures || [] });
+  const homeLeagueId = lgPick.home;
+  const awayLeagueId = lgPick.away;
+  // v105: チームごとのシーズン(直近の試合が言っているシーズンが決まりより新しければ、そちら = 暦年のリーグの 1〜6月)
+  const homeSeason = Math.max(season, seasonRuleLib.teamSeasonOf({ fixtures: homeForm.fixtures || [], leagueId: homeLeagueId, runAt: new Date(nowMs) }));
+  const awaySeason = Math.max(season, seasonRuleLib.teamSeasonOf({ fixtures: awayForm.fixtures || [], leagueId: awayLeagueId, runAt: new Date(nowMs) }));
   const [homeInjuries, awayInjuries, homeStandings, awayStandings, h2h, homeFormationInfo, awayFormationInfo, homeTopScorerInfo, awayTopScorerInfo] = await Promise.all([
-    fetchInjuryCountFeature(homeTeamId, season, callApiFootball),
-    fetchInjuryCountFeature(awayTeamId, season, callApiFootball),
-    fetchStandingsFeature(homeLeagueId, season, homeTeamId, callApiFootball),
-    fetchStandingsFeature(awayLeagueId, season, awayTeamId, callApiFootball),
+    fetchInjuryCountFeature(homeTeamId, homeSeason, callApiFootball),
+    fetchInjuryCountFeature(awayTeamId, awaySeason, callApiFootball),
+    fetchStandingsFeature(homeLeagueId, homeSeason, homeTeamId, callApiFootball),
+    fetchStandingsFeature(awayLeagueId, awaySeason, awayTeamId, callApiFootball),
     fetchHeadToHeadFeature(homeTeamId, awayTeamId, callApiFootball),
     // 2026年8月・本番監査(⑦情報拡張)対応: 「フォーメーション相性」「勝敗を
     // 左右する選手」への追加。いずれも実データのみ(取得できなければnull)。
     fetchLatestFormation(homeForm.fixtures, homeTeamId, callApiFootball),
     fetchLatestFormation(awayForm.fixtures, awayTeamId, callApiFootball),
-    fetchTeamTopScorer(homeLeagueId, season, homeTeamId, callApiFootball),
-    fetchTeamTopScorer(awayLeagueId, season, awayTeamId, callApiFootball),
+    fetchTeamTopScorer(homeLeagueId, homeSeason, homeTeamId, callApiFootball),
+    fetchTeamTopScorer(awayLeagueId, awaySeason, awayTeamId, callApiFootball),
   ]);
 
   const dataNotes = [];
@@ -6678,8 +6787,29 @@ async function handleMatchAnalysis(query, clientIp, opts) {
       teamKnowledge.squadRatingForFeature(awayTeamId, away.nameEn),
     ]);
   } catch (e) { homeSquadRatingA = null; awaySquadRatingA = null; }
-  const homeSrcRaw = { teamId: homeTeamId, form: homeForm, injuries: homeInjuries, standings: homeStandings, xg: homeXgInfo, topScorer: homeTopScorerInfo, ratingExpGoals: ratingEgAnalysis ? ratingEgAnalysis.home : null, squadRating: homeSquadRatingA };
-  const awaySrcRaw = { teamId: awayTeamId, form: awayForm, injuries: awayInjuries, standings: awayStandings, xg: awayXgInfo, topScorer: awayTopScorerInfo, ratingExpGoals: ratingEgAnalysis ? ratingEgAnalysis.away : null, squadRating: awaySquadRatingA };
+  // ---- v105 G/F: 自前Elo とダービーの印(毎日の予想と同じ関数。表・目次は10分キャッシュ) ----
+  //   その場の分析は日程(キックオフ)と大会が決まっていない(仮想の対戦を含む)ので、
+  //   休養日数・欧州カップ戦の疲れ・終盤の争いは使わない(null = 特徴量 0)。表が無い日も null。
+  let v105A = { home: {}, away: {} };
+  try {
+    const v105Cache = "v105:analysis:cache";
+    let v105Data = cacheGet(v105Cache);
+    if (v105Data === undefined) {
+      const [eloT, ctxM] = UPSTASH_ENABLED
+        ? await Promise.all([upstashGetJSON(ownEloLib.ELO_KEY).catch(() => null), upstashGetJSON(contextFeaturesLib.CTX_META_KEY).catch(() => null)])
+        : [null, null];
+      v105Data = { elo: eloT && eloT.v === ownEloLib.ELO_VERSION ? eloT : null, meta: ctxM && ctxM.v === contextFeaturesLib.CTX_META_VERSION ? ctxM : null };
+      cacheSet(v105Cache, v105Data, 10 * 60 * 1000);
+    }
+    v105A = contextFeaturesLib.liveMatchContext({
+      homeId: homeTeamId, awayId: awayTeamId, kickoffMs: nowMs, leagueId: null, season: null,
+      homeFixtures: [], awayFixtures: [], standingsResponse: null,
+      meta: v105Data.meta, eloTable: v105Data.elo, eloForPrediction: ownEloLib.eloForPrediction,
+    });
+  } catch (e) { v105A = { home: {}, away: {} }; console.warn("[match-analysis] v105_context_failed:", (e && e.message) || e); }
+  const v105Of = (c) => ({ ownElo: c.ownElo ?? null, derby: c.derby ?? null });
+  const homeSrcRaw = { teamId: homeTeamId, form: homeForm, injuries: homeInjuries, standings: homeStandings, xg: homeXgInfo, topScorer: homeTopScorerInfo, ratingExpGoals: ratingEgAnalysis ? ratingEgAnalysis.home : null, squadRating: homeSquadRatingA, ...v105Of(v105A.home || {}) };
+  const awaySrcRaw = { teamId: awayTeamId, form: awayForm, injuries: awayInjuries, standings: awayStandings, xg: awayXgInfo, topScorer: awayTopScorerInfo, ratingExpGoals: ratingEgAnalysis ? ratingEgAnalysis.away : null, squadRating: awaySquadRatingA, ...v105Of(v105A.away || {}) };
   const [homeSrc, awaySrc] = await Promise.all([
     dossierFill(home, home.nameJa, homeSrcRaw),
     dossierFill(away, away.nameJa, awaySrcRaw),
@@ -8150,7 +8280,31 @@ function buildDiscussToolDeps(clientIp) {
           noteJa: "backtest=今の境を答え合わせ済みの過去の予想に当てはめた実測 / forward=予想を出した時点のランクのまま数えた実績(v104.1 以降の予想だけ)。対象は公式戦かつ学習済みの大会。",
         };
       })();
+      // ---- v103.1: 画面の見出し(このAIの的中率)と同じ数字。毎日の学習が保存した直近30日・直近1週間の集計(learn:headline)。GET 1回 ----
+      //   会話が「どのくらい当たる?」に答えるとき、画面と同じ数字を最初に言えるようにする(下の日ごとの集計は当日を含まないので、少し違うことがある)。
+      const screenHeadline = await (async () => {
+        try {
+          const hs = headlineStatsLib.summarizeHeadline(UPSTASH_ENABLED ? await upstashGetJSONOrThrow(headlineStatsLib.HEADLINE_KEY) : null);
+          if (!hs.available) return null;
+          const w = (x) => {
+            const b = x[hs.scope];
+            return {
+              fromDate: x.fromDate, toDate: x.toDate, coveredDays: x.coveredDays, n: b.n, hits: b.hits, hitRatePct: b.hitRatePct, drawSharePct: b.drawSharePct, aiPredictedDraws: b.predDraws,
+              // v106: 自信のある予想(予想を出した時点でランク S・A・B を付けた試合)。画面の見出しの大きな数字
+              confidentPicks: x.confident ? { ranks: x.confident.ranks, n: x.confident.n, hits: x.confident.hits, hitRatePct: x.confident.hitRatePct } : null,
+            };
+          };
+          return {
+            scopeJa: hs.scope === "learned" ? "学習した大会の公式戦" : "公式戦",
+            // v106: 画面の見出しの大きな数字が、どちらか("confident" = 自信のある予想 / "all" = 全試合。自信のある予想が少ない期間は "all")
+            headlineMain: hs.main || "all",
+            last30Days: w(hs.d30), last7Days: w(hs.d7),
+            noteJa: "画面の見出し(このAIの的中率)と同じ数字。答え合わせをした日で数え、最新の学習の日を含む。headlineMain が confident のとき、画面は「自信のある予想(ランク S・A・B)の的中率」= confidentPicks.hitRatePct を大きく出し、その横に全試合の的中率 = hitRatePct を並べている(聞かれたら、両方の数字と件数を言う。自信のある予想だけを言って全試合を伏せない)。drawSharePct=実際に引き分けだった割合、aiPredictedDraws=AIが引き分けを予想した件数(AIは引き分けをほとんど予想しないので、引き分けの多い期間は全試合の的中率が下がる)。",
+          };
+        } catch (e) { return null; }
+      })();
       const out = trend && trend.available ? {
+        ...(screenHeadline ? { screenHeadline } : {}),
         confidenceRanks: tiersForChat,
         last7Days: pick(trend.last7Days), last30Days: pick(trend.last30Days),
         byLeague7Days: (trend.last7Days && trend.last7Days.markets && trend.last7Days.markets.oneX2 && trend.last7Days.markets.oneX2.byLeague && Array.isArray(trend.last7Days.markets.oneX2.byLeague.rows))
@@ -8158,7 +8312,7 @@ function buildDiscussToolDeps(clientIp) {
         byLeague: (trend.last30Days && trend.last30Days.markets && trend.last30Days.markets.oneX2 && trend.last30Days.markets.oneX2.byLeague && trend.last30Days.markets.oneX2.byLeague.rows) ? trend.last30Days.markets.oneX2.byLeague.rows.slice(0, 20).map((r) => ({ league: r.league || r.key, n: r.n, hitRatePct: r.hitRatePct })) : [],
         partial: !!trend.partial, recordedDays: trend.recordedDays,
         noteJa: "7日/30日は答え合わせ時に日ごとに保存した集計の合算(当日を含まない)。技能スコア(skillPct)=1−LogLoss/ln3(当てずっぽう=0%・完璧=100%・マイナスは当てずっぽう以下)。byLeague=直近30日・byLeague7Days=直近7日のリーグ別。byOdds の withOdds=市場オッズと合成して判定した予想、noOdds=オッズが取れず自前モデル単独で判定した予想。",
-      } : { confidenceRanks: tiersForChat, noteJa: "精度の記録を読み出せませんでした", partial: true };
+      } : { ...(screenHeadline ? { screenHeadline } : {}), confidenceRanks: tiersForChat, noteJa: "精度の記録を読み出せませんでした", partial: true };
       cacheSet("discuss:accuracy-summary", out, 5 * 60 * 1000);
       return out;
     },
@@ -10099,7 +10253,8 @@ async function handleHttpRequest(req, res) {
               (Array.isArray(r.contextualFailureReasons) ? r.contextualFailureReasons : []).forEach((x) => {
                 if (x && x.labelJa) reasons.push({ labelJa: String(x.labelJa), detailJa: String(x.detail || "") });
               });
-              (Array.isArray(r.failureReasons) ? r.failureReasons : []).forEach((x) => {
+              // v105.1: 古い数え方の「データ不足」(止まっているクラブElo・得点ランキングに該当なし、だけが理由)は出さない
+              predictionModel.countableFailureReasons(r.failureReasons).forEach((x) => {
                 if (x && x.labelJa && reasons.length < 3) reasons.push({ labelJa: String(x.labelJa), detailJa: String(x.detail || x.detailJa || "") });
               });
               const clsOfficial = isOfficialRec(r);
@@ -10133,14 +10288,29 @@ async function handleHttpRequest(req, res) {
             });
             // 理由の集計(機械的な分類の合計。作文ではない)
             misses.forEach((r) => {
-              [...(r.contextualFailureReasons || []), ...(r.failureReasons || [])].forEach((x) => {
+              [...(r.contextualFailureReasons || []), ...predictionModel.countableFailureReasons(r.failureReasons)].forEach((x) => {
                 if (x && x.labelJa) reasonTally.set(x.labelJa, (reasonTally.get(x.labelJa) || 0) + 1);
               });
             });
             const topReasons = [...reasonTally.entries()].sort((a, b) => b[1] - a[1]).slice(0, 4)
               .map(([labelJa, count]) => ({ labelJa, count }));
+            // ---- v103.1(利用者の決定 12/12): 見出しの的中率は「直近30日」(+直近1週間・引き分けの割合) ----
+            //   毎日の学習が答え合わせのあとに保存した小さな集計(learning/headlineStats.js)を読むだけ(GET 1回)。
+            //   まだ無い・読めないときは available:false(画面は、これまでの直近300件の見出しのまま)。
+            //   下の直近300件の数字(officialSummary・learnedSummary・外した試合の一覧)は、これまでどおり返す。
+            let headline;
+            try { headline = headlineStatsLib.summarizeHeadline(await upstashGetJSONOrThrow(headlineStatsLib.HEADLINE_KEY)); }
+            catch (e) { headline = { available: false, readFailed: true, reasonJa: "直近30日の集計を読み出せませんでした(0件だったのではなく、測れていません)。" }; }
+            // v105 L/N: 予想スタメン・得点者の答え合わせ(直近30日)。毎日の学習が保存した小さな集計を読むだけ(GET 1回)
+            let v105ChecksView = null;
+            try {
+              const doc = await upstashGetJSONOrThrow(v105ChecksLib.V105_CHECKS_KEY);
+              v105ChecksView = (doc && doc.v === 1) ? doc : null;
+            } catch (e) { v105ChecksView = null; }
             body = {
               ok: true, available: recs.length > 0,
+              headline,
+              v105Checks: v105ChecksView,
               resolvedCount: recs.length, hitCount: hits.length, missCount: misses.length,
               streak: {
               official: {
@@ -10213,7 +10383,8 @@ async function handleHttpRequest(req, res) {
         // サーバーが回復した後も全員に「読み出せませんでした」を出し続ける。
         // 失敗応答は60秒だけキャッシュし、正常応答は従来どおり10分にする
         // (/api/club/summary・/api/qa/latest が失敗を短命にしているのと同じ方針)。
-        cacheSet("reflections:public", body, body.ok === false ? 60 * 1000 : 10 * 60 * 1000);
+        // v103.1: 直近30日の集計だけ読めなかった応答も、60秒で読み直す
+        cacheSet("reflections:public", body, (body.ok === false || (body.headline && body.headline.readFailed)) ? 60 * 1000 : 10 * 60 * 1000);
         res.writeHead(200, { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "public, max-age=120" });
         res.end(JSON.stringify(body));
         return;
@@ -11653,6 +11824,8 @@ async function handleHttpRequest(req, res) {
           //   duel30 / duel7 = いまの挑戦者の系統が出した予想だけの、直近30日/7日の比較(交代の判定に使う数字)。
           //   期間内の全部の試合の合算は accuracy.last30Days.markets.oneX2.duel にある。
           challenger: g.challenger || null,
+          // v103.1: 見出しの的中率(直近30日・直近1週間・引き分けの割合)を、この日の学習で保存できたかと数字の要約
+          headline: g.headline || null,
           // ---- v103 ★6: 直前版の差し替えの関門(毎晩の判定と理由)と、このサーバーが起動してから差し替えた件数 ----
           preKickPromotion: g.preKickPromotion ? { ...g.preKickPromotion, sinceBoot: { ...preKickPromotionStats } } : { gate: null, sinceBoot: { ...preKickPromotionStats } },
           // ---- v103(同梱): 毎日の学習を始める入口が呼ばれた時刻と結果(予定の実行が始まらなかった日の原因を、あとから確かめるため) ----
@@ -11787,6 +11960,14 @@ async function handleHttpRequest(req, res) {
           weightsUpdatedToday: !!(g.weightsUpdated || g.weightsUpdatedV2),
           // ---- ⑧ 特徴量の有効性 ----
           featureEffectiveness: g.featureEffectiveness || null,
+          // ---- v105.1: 的中率の切り分け表(公開している予想・AIだけ・市場だけ × リーグの組 など)と、順位を引くリーグの決め方の内訳 ----
+          diagnosis: g.diagnosis || null,
+          leagueRule: g.leagueRule || null,
+          // v106: 学習の材料の鮮度(予想しているリーグの最近の試合が、材料に入っているか)。材料の中身は modelTuning.corpusByLeague
+          corpusFreshness: g.corpusFreshness || null,
+          // v105 の材料が付いた予想の数・補った記録の数(enrichedRecords)・順位を置き換えた記録の数(standingsRedefined)。成長ログの値をそのまま出す
+          //   (v105 では成長ログにだけ残していて、この報告からは読めなかった)
+          v105Context: g.v105Context || null,
           // ---- ⑩ AIが自分で決めた学習テーマと、今日実際に反映した内容 ----
           learningAgenda: agenda || g.learningAgenda || null,
           agendaAppliedToday: g.agendaAppliedToday || null,
@@ -12045,8 +12226,59 @@ function scheduleLearnedLeaguesBootLoad() {
   attempt(0);
 }
 
+// ---- v103.1: 見出しの的中率(直近30日)の集計が無い(この版を上げた直後)・形が古いときだけ、起動のあとに1回作る ----
+//   ふだんは毎日の学習が答え合わせのあとに作る(learning/headlineStats.js)。アップロードした直後から見出しを30日で出すため、
+//   集計がまだ無いときに限り、起動の20秒後に1回だけ作る(作れなかったときは2分・10分後にもう一度)。
+//   答え合わせ済みの記録(最大2000件)を読みながら小さな形にして数えるので、メモリはほとんど使わない。利用者の操作の瞬間には作らない(方針⑥)。
+const headlineBoot = { state: "idle", tries: 0, at: null, result: null, error: null };
+async function ensureHeadlineOnBoot() {
+  if (!UPSTASH_ENABLED || headlineBoot.state === "done") return headlineBoot.state === "done";
+  headlineBoot.tries++;
+  try {
+    const cur = await upstashGetJSONOrThrow(headlineStatsLib.HEADLINE_KEY);
+    if (headlineStatsLib.isCurrentDoc(cur)) {
+      headlineBoot.state = "done"; headlineBoot.result = "already"; headlineBoot.error = null;
+      return true;
+    }
+    const r = await headlineStatsLib.rebuildFromStore({ upstashCmd, upstashSetJSON }, {
+      dateKeyOf: (iso) => appDateKey(iso), keepLimit: dailyJobLib.OWN_PRED_RECENT_KEEP, nowIso: new Date().toISOString(), builtBy: "boot",
+      // 読んでいるあいだに毎日の学習が新しい集計を保存していたら、上書きしない
+      shouldWrite: async () => !headlineStatsLib.isCurrentDoc(await upstashGetJSONOrThrow(headlineStatsLib.HEADLINE_KEY)),
+    });
+    headlineBoot.at = new Date().toISOString();
+    if (r.saved || r.empty || r.skipped) {
+      headlineBoot.state = "done"; headlineBoot.result = r.saved ? "built" : r.skipped ? "already" : "empty"; headlineBoot.error = null;
+      if (r.saved) cacheSet("reflections:public", undefined, 1); // 次の読み込みから30日の見出しにする
+      return true;
+    }
+    headlineBoot.error = r.reasonJa || "unknown";
+    return false;
+  } catch (e) {
+    headlineBoot.error = String((e && e.message) || e).slice(0, 120);
+    console.warn(`[headline] 見出しの集計を作れませんでした(${headlineBoot.tries}回目): ${headlineBoot.error}`);
+    return false;
+  }
+}
+function scheduleHeadlineBootBuild() {
+  if (!UPSTASH_ENABLED) return;
+  const delays = [20 * 1000, 2 * 60 * 1000, 10 * 60 * 1000];
+  const attempt = (i) => {
+    if (i >= delays.length || headlineBoot.state === "done") return;
+    const timer = setTimeout(() => {
+      // テストが保存先を差し替えているあいだは作らない(テストの保存先に読み書きを足さない。テストは ensureHeadlineOnBoot を直接呼ぶ)
+      if (upstashHooksActive) return;
+      ensureHeadlineOnBoot().then((ok) => { if (!ok) attempt(i + 1); }).catch((e) => {
+        console.warn("[headline] 予期しない失敗:", (e && e.message) || e);
+      });
+    }, delays[i]);
+    if (timer && typeof timer.unref === "function") timer.unref();
+  };
+  attempt(0);
+}
+
 server.listen(PORT, () => {
   scheduleLearnedLeaguesBootLoad();
+  scheduleHeadlineBootBuild(); // v103.1
   console.log(`soccer-analysis-ai-proxy: http://localhost:${PORT}/ で起動しました`);
   console.log(`APIキー設定: ${API_KEY ? "あり" : "なし(.envのAPI_FOOTBALL_KEYを設定してください)"}`);
   console.log(`AI予測の記録(Upstash Redis): ${UPSTASH_ENABLED ? "あり" : "なし(.envのUPSTASH_REDIS_REST_URL/TOKENを設定してください)"}`);
@@ -12164,6 +12396,7 @@ module.exports = {
   __v1046ForTest: { teamLogoOf, teamIdOrNull, TEAM_LOGO_RE, buildClubIdByName, loadClubIdByName, CLUB_ID_LOOKUP_WAIT_MS },
   // v104.7: 試合の一覧(リーグごとの表示・主な試合を先に残す)の検証用(本番では誰も呼ばない)
   // v103: テストから確かめるための内部の部品
+  __v1031ForTest: { ensureHeadlineOnBoot, headlineBoot },
   __v103ForTest: { noteRunDailyCall, readRunDailyCalls, runCallsRecent, runCallsStats, RUN_CALLS_KEY, RUN_CALLS_KEEP, pickDailyReportParts, readPreKickPromotionState, preKickPromotionCache, preKickPromotionStats, upstashUsageSnapshot, buildTodayPredictionEntry, selectBestPickForToday,
     // 直前の観測の時計を巻き戻す(テスト用): tick = 3分の間隔 / scan = 30分ごとの一覧の読み直し
     lineupWatchRewind: (o) => { const x = o || {}; if (x.tick) lineupWatchLastTickMs = 0; if (x.scan) lineupKickoffCache.at = 0; return { ids: [...lineupKickoffCache.byId.keys()] }; } },

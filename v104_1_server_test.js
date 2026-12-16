@@ -679,7 +679,7 @@ function extractFunction(html, name) {
     // サーバーが返すランクの名前(labelJa)は、すべて辞書の見出しにある(画面で訳せる)
     for (const r of T.RANKS) assert.ok(keys.includes(T.RANK_LABELS_JA[r]), T.RANK_LABELS_JA[r]);
     const sw = fs.readFileSync(path.join(__dirname, "sw.js"), "utf8");
-    assert.ok(/CACHE_NAME = "soccer-ai-shell-v104[1-9]"/.test(sw)); // v104.2 で画面を更新したので版を進めた(1041 以上)
+    const swm1 = /CACHE_NAME = "soccer-ai-shell-v(\d+)"/.exec(sw); assert.ok(swm1 && Number(swm1[1]) >= 1041, "サービスワーカーの版: " + (swm1 && swm1[1])); // v104.2 で画面を更新したので版を進めた(1041 以上。v105 で 1050 になったので数で比べる)
     assert.ok(/\.tier-chip\s*\{/.test(html) && /\.tier-chip\.tier-skip\s*\{/.test(html));
   });
 

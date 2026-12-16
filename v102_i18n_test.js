@@ -189,8 +189,11 @@ const withAllLeagues = (fn) => { hb.setActivatedLeagues(NEW_IDS); try { return f
     const ds = await mt.ensureDataset(makeRefreshDeps(), RUN_AT);
     hb.setActivatedLeagues([]);
     assert.strictEqual(ds.saved, true);
-    assert.ok(/^過去5シーズン×16リーグから\d+試合を取得し、\d+件の学習データを作りました/.test(ds.reasonJa), ds.reasonJa);
-    assertTranslated(ds.reasonJa, [16, 5]);
+    // v106: 「過去5シーズン×16リーグ」→「16リーグ・のべ85シーズン」(シーズンの数はリーグで違う: 16×5 + J1 の古い3シーズン + 暦年のリーグ(J1・ブラジル)の翌年の番号 2)
+    assert.ok(/^16リーグ・のべ85シーズンから\d+試合を取得し、\d+件の学習データを作りました/.test(ds.reasonJa), ds.reasonJa);
+    assertTranslated(ds.reasonJa, [16, 85]);
+    // 本番に残っている古い記録の文(v105 まで)も、これまでどおり訳される
+    assertTranslated("過去5シーズン×31リーグから41694試合を取得し、40873件の学習データを作りました(APIリクエスト155件)。", [31, 5, 41694, 40873, 155]);
   });
   await t("学習データの保存に失敗した日の説明(ブロックの保存の失敗・目次の保存の失敗)。1文ずつ独立していて、強調の記号を画面に出さない", async () => {
     const shardFail = await mt.ensureDataset(makeRefreshDeps((k) => /^learn:backfill:dataset:s\d+$/.test(k)), RUN_AT);

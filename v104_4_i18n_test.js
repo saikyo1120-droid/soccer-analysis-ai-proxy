@@ -870,7 +870,7 @@ t("E5 「アプリを開く」の行き先: 日本語のページは「/」、�
 console.log(" F. 画面・サービスワーカー・マニフェスト・サーバー");
 t("F1 サービスワーカー: 版 v1044 以上・言語パックを控える・サーバーが失敗を返したら控えを使う", () => {
   const sw = fs.readFileSync(findUp("sw.js"), "utf8");
-  assert.ok(/CACHE_NAME = "soccer-ai-shell-v104[4-9]"/.test(sw), sw.slice(0, 600)); // v104.5 で画面を更新したので版を進めた(1044 以上)
+  const swm = /CACHE_NAME = "soccer-ai-shell-v(\d+)"/.exec(sw); assert.ok(swm && Number(swm[1]) >= 1044, sw.slice(0, 600)); // v104.5 で画面を更新したので版を進めた(1044 以上。v105 で 1050 になったので数で比べる)
   assert.ok(/PACK_RE\s*=/.test(sw) && sw.includes("isPack && fresh && !fresh.ok"));
 });
 t("F2 マニフェスト(ホーム画面に追加したときの名前): 3言語ぶんがあり、画面は選んだ言語のものに差し替える", () => {

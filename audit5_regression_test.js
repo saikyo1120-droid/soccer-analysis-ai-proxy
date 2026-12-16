@@ -116,8 +116,10 @@ test("両方そろっている場合は、これまで通り正しく差が計�
   // v57(クラブElo)が正当追加された。全特徴の「供給できた」申告を検証するため、
   // 追加分の入力も与える(与えなければfalse=正直な申告、はそれ自体正しい挙動)。
   // v98: 主力選手の評価点(squadRating)も正当追加されたため入力に加える
-  const home = { formScore: 2, avgGoalsFor: 2, avgGoalsAgainst: 0.5, pointsPerGame: 2.2, matchesLast7Days: 1, injuryCount: 1, suspensionCount: 0, homeVenueWinRate: 0.8, xgNet: 0.9, topScorerGoals: 15, ratingExpGoals: 1.8, clubElo: 1900, squadRating: 7.2 };
-  const away = { formScore: -1, avgGoalsFor: 1, avgGoalsAgainst: 1.5, pointsPerGame: 1.0, matchesLast7Days: 3, injuryCount: 4, suspensionCount: 2, awayVenueWinRate: 0.2, xgNet: -0.4, topScorerGoals: 5, ratingExpGoals: 1.2, clubElo: 1700, squadRating: 6.8 };
+  // v105: 自前Elo(ownElo)・休養日数(restDays)・欧州カップ戦の疲れ(euroLoad)・終盤の争い(stakes)・
+  //   新監督(managerNew)・先発11人の評価点(xiRating)も正当追加されたため入力に加える
+  const home = { formScore: 2, avgGoalsFor: 2, avgGoalsAgainst: 0.5, pointsPerGame: 2.2, matchesLast7Days: 1, injuryCount: 1, suspensionCount: 0, homeVenueWinRate: 0.8, xgNet: 0.9, topScorerGoals: 15, ratingExpGoals: 1.8, clubElo: 1900, squadRating: 7.2, ownElo: 1620, restDays: 6, euroLoad: 0, stakes: 1, managerNew: 0, xiRating: 7.1 };
+  const away = { formScore: -1, avgGoalsFor: 1, avgGoalsAgainst: 1.5, pointsPerGame: 1.0, matchesLast7Days: 3, injuryCount: 4, suspensionCount: 2, awayVenueWinRate: 0.2, xgNet: -0.4, topScorerGoals: 5, ratingExpGoals: 1.2, clubElo: 1700, squadRating: 6.8, ownElo: 1480, restDays: 3, euroLoad: 1, stakes: 0, managerNew: 1, xiRating: 6.7 };
   const f = computeMatchFeatures(home, away, { homeSideWins: 3, awaySideWins: 1 });
   assert.strictEqual(f.formDiff, 3);
   assert.strictEqual(Math.round(f.goalRateDiff * 100) / 100, 2);
@@ -129,6 +131,13 @@ test("両方そろっている場合は、これまで通り正しく差が計�
   assert.strictEqual(f.suspensionDiff, 2);
   assert.strictEqual(Math.round(f.xgDiff * 100) / 100, 1.3);
   assert.strictEqual(f.topScorerDiff, 10);
+  // v105 の差(Elo 400差 = 1.0・休養 7日 = 1.0・印は 1/0 の差)
+  assert.strictEqual(Math.round(f.ownEloDiff * 1000) / 1000, 0.35);
+  assert.strictEqual(f.restDiff, 0.429);
+  assert.strictEqual(f.euroLoadDiff, -1);
+  assert.strictEqual(f.stakesDiff, 1);
+  assert.strictEqual(f.managerNewDiff, -1);
+  assert.strictEqual(f.xiRatingDiff, 0.4);
   const avail = computeFeatureAvailability(home, away, { homeSideWins: 3, awaySideWins: 1 }, { homePct: 55, drawPct: 25, awayPct: 20 });
   for (const k of Object.keys(avail)) assert.strictEqual(avail[k], true, `${k} は供給できたと申告されるべき`);
 });
