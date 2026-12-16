@@ -32,6 +32,10 @@ const {
   ensureLeagueChecks, summarizeLeagueChecks, seasonsForLeague, activateFromMeta, // v102 ★2: リーグの照合・有効化・リーグ別のシーズン
 } = require("./historicalBackfill");
 const { noteVia } = require("./warnings"); // v92: 黙って続行した失敗の痕跡(deps.noteWarning があれば記録)
+const ownElo = require("./ownElo"); // v105 G: 自前Elo(過去試合から計算)
+const contextFeatures = require("./contextFeatures"); // v105 F: 試合の事情(休養日数・欧州カップ戦・終盤の争い・ダービー)
+const seasonRule = require("./seasonRule"); // v105: リーグごとの今のシーズン(暦年のリーグの 1〜6月に前の年を取りに行かない)
+const sanityChecks = require("./sanityChecks"); // v106: 学習の材料の中身(リーグごと)
 const { timeDecayWeight } = require("./historicalBackfill");
 // v47「予測モデルの根本強化」: 過去試合データセットで**全特徴量の重み**を
 // 勾配降下法で学習するために追加(従来はattackSum/concededSum/rhoの3個だけを
@@ -87,6 +91,120 @@ function seasonsToFetch(runAt, count) {
   const out = [];
   for (let i = 0; i < (count || 3); i++) out.push(current - i);
   return out;
+}
+
+/* ============================================================================
+ * v105 G/F: 取り直した過去試合から、自前Elo と「試合の事情」の材料を作る
+ * ----------------------------------------------------------------------------
+ *   ・自前Elo: パラメータ(K・ホームの補正・シーズンの変わり目の戻し)を決まった候補から選び(前の4割の試合で採点)、
+ *     全試合を日付順に1回なめて、各試合の「試合前の値」(行に付ける)と「最後の値」(翌日からの予想が使う表)を出す。
+ *   ・ダービーの組(名前の表 → チームの番号)・リーグごとの1シーズンの試合数・終盤の争いを数えるシーズン・前半の得点の割合。
+ *   計算だけ(保存は saveV105Artifacts)。ここで失敗しても過去試合の学習は続ける(その回の行は事情・Elo なし = 特徴量 0)。
+ * ========================================================================== */
+function buildV105Context(matches, runAt, namesById) {
+  const t0 = Date.now();
+  const cupIds = new Set(DEFAULT_BACKFILL_LEAGUES.filter((l) => l.cup).map((l) => l.id));
+  const choice = ownElo.chooseParams(matches, { cupIds });
+  const run = ownElo.runElo(matches, choice.params, { cupIds });
+  let through = null;
+  const curSeason = new Map();
+  const comp = new Set();
+  for (const m of matches) {
+    if (!m) continue;
+    if (typeof m.date === "string" && (!through || m.date > through)) through = m.date;
+    if (Number.isFinite(m.leagueId)) {
+      comp.add(m.leagueId);
+      const cur = curSeason.get(m.leagueId);
+      if (m.season !== null && m.season !== undefined && (cur === undefined || String(m.season) > String(cur))) curSeason.set(m.leagueId, m.season);
+    }
+  }
+  const eloTable = ownElo.buildTable(run, { nowIso: runAt.toISOString(), params: choice.params, choice, through });
+  const derby = contextFeatures.resolveDerbyPairs(namesById || {});
+  const seasonGames = contextFeatures.seasonGamesByLeague(matches, cupIds, (lid) => (curSeason.has(lid) ? curSeason.get(lid) : null));
+  const standardSeasons = contextFeatures.standardSeasonKeysOf(matches);
+  const halftime = contextFeatures.halftimeShareOf(matches);
+  const meta = {
+    v: contextFeatures.CTX_META_VERSION,
+    builtAt: runAt.toISOString(),
+    competitionIds: [...comp].sort((a, b) => a - b),
+    cupIds: [...cupIds].sort((a, b) => a - b),
+    seasonGames, standardSeasons,
+    derbyPairs: derby.pairs, derbyUnresolved: derby.unresolved,
+    halftime,
+    elo: { params: choice.params, brier: choice.brier, n: choice.n, selectedOn: choice.selectedOn, teams: Object.keys(eloTable.teams).length, through },
+  };
+  // v105: リーグごとの「いちばん新しい試合のシーズン」(収集・予想が今のシーズンを数えるのに使う。小さい表)
+  const seasonNow = seasonRule.seasonNowFromMatches(matches, runAt.toISOString());
+  return { eloPre: run.pre, eloTable, meta, seasonNow, ms: Date.now() - t0 };
+}
+
+/**
+ * 自社の予想の記録に補う値の表: { 試合の番号: [ownEloDiff, restDiff, euroLoadDiff, stakesDiff, derbySum, standingsDiff] }。
+ *   学習の材料の行(その試合より前の情報だけで作った事情・Elo)から、本番と同じ関数(computeMatchFeatures)で作る。直近 CTX_FEAT_DAYS 日の試合だけ。
+ *   v105.1: 順位・勝点(standingsDiff。国内リーグの順位表の値)を足した(リーグの決め方を直す前の記録の値を置き換えるため)。
+ */
+function buildCtxFeatMap(rows, runAt) {
+  const cutoff = runAt.getTime() - contextFeatures.CTX_FEAT_DAYS * 86400000;
+  const map = {};
+  let n = 0;
+  for (const r of rows || []) {
+    if (!r || !Number.isFinite(r.fixtureId)) continue;
+    const t = Date.parse(r.date);
+    if (!Number.isFinite(t) || t < cutoff) continue;
+    const f = computeMatchFeatures(r.homeCtx || {}, r.awayCtx || {}, r.h2h || null);
+    map[r.fixtureId] = contextFeatures.CTX_MAP_KEYS.map((k) => contextFeatures.roundCtxValue(f[k])); // 小数3桁(数にならない値は 0)
+    n++;
+  }
+  return { map, n };
+}
+
+/** 自前Elo の表・試合の事情の目次・記録に補う値の表を保存する(1つずつ成否を返す。失敗は痕跡に残す) */
+async function saveV105Artifacts(deps, v105, featMap) {
+  const out = { elo: false, meta: false, feat: false, season: false };
+  if (!deps.upstashEnabled || typeof deps.upstashSetJSON !== "function" || !v105) return out;
+  const put = async (name, key, val) => {
+    try { out[name] = (await deps.upstashSetJSON(key, val)) !== false; }
+    catch (e) { out[name] = false; noteVia(deps, `v105_save_failed:${name}`, e); }
+    if (!out[name]) noteVia(deps, `v105_save_failed:${name}`, new Error(key));
+  };
+  await put("elo", ownElo.ELO_KEY, v105.eloTable);
+  await put("meta", contextFeatures.CTX_META_KEY, v105.meta);
+  if (featMap) await put("feat", contextFeatures.CTX_FEAT_KEY, { v: 1, builtAt: v105.meta.builtAt, days: contextFeatures.CTX_FEAT_DAYS, keys: contextFeatures.CTX_MAP_KEYS, map: featMap });
+  if (v105.seasonNow) await put("season", seasonRule.SEASON_NOW_KEY, v105.seasonNow);
+  return out;
+}
+
+/** 事情の目次(learn:ctxmeta)の小さい要約(調整の履歴・日次の報告用) */
+function v105Summary(meta) {
+  const m = meta || {};
+  const ht = m.halftime || {};
+  return {
+    builtAt: m.builtAt || null,
+    competitions: Array.isArray(m.competitionIds) ? m.competitionIds.length : 0,
+    seasonGamesLeagues: m.seasonGames ? Object.keys(m.seasonGames).length : 0,
+    standardSeasons: Array.isArray(m.standardSeasons) ? m.standardSeasons.length : 0,
+    derbyPairs: Array.isArray(m.derbyPairs) ? m.derbyPairs.length : 0, derbyUnresolved: Number.isFinite(m.derbyUnresolved) ? m.derbyUnresolved : null,
+    halftimeShare: ht.overall && Number.isFinite(ht.overall.share) ? ht.overall.share : null,
+    halftimeMatches: ht.overall && Number.isFinite(ht.overall.matches) ? ht.overall.matches : 0,
+    halftimeLeagues: ht.byLeague ? Object.keys(ht.byLeague).length : 0,
+    elo: m.elo || null,
+  };
+}
+
+/** 行に v105 の事情・Elo が付いている割合(開示用。両チームとも値がある行の数) */
+function v105RowCoverage(rows) {
+  const c = { rows: 0, ownElo: 0, restDays: 0, euroLoad: 0, stakes: 0, derby: 0 };
+  for (const r of rows || []) {
+    if (!r) continue;
+    c.rows++;
+    const h = r.homeCtx || {}, a = r.awayCtx || {};
+    if (Number.isFinite(h.ownElo) && Number.isFinite(a.ownElo)) c.ownElo++;
+    if (Number.isFinite(h.restDays) && Number.isFinite(a.restDays)) c.restDays++;
+    if (h.euroLoad === 1 || a.euroLoad === 1) c.euroLoad++;
+    if (Number.isFinite(h.stakes) && Number.isFinite(a.stakes)) c.stakes++;
+    if (h.derby === 1 && a.derby === 1) c.derby++;
+  }
+  return c;
 }
 
 /**
@@ -149,8 +267,12 @@ async function ensureDataset(deps, runAt, opts) {
 
   // 取り直しに必要なリクエスト数 = リーグごとのシーズン数の合計+予備(v102: 31大会なら約160件。3日に1回/構成変更時のみ)。
   // 余裕が無ければ次回に回す。
-  const seasonsOf = (l) => seasonsForLeague(l, runAt, 5);
-  const NEEDED = wantLeagues.reduce((sum, l) => sum + seasonsOf(l).length, 0) + 2;
+  // v106: その日の実際の試合で見たシーズンの番号(リーグごと)があれば、取りに行く一覧に足す
+  //   (提供元の番号の付け方がここの決まりと違っていても、試合がある限り取りこぼさない。J1 の 2026/27 = 2027 など)
+  const observedSeasons = (opts && opts.observedSeasons && typeof opts.observedSeasons === "object") ? opts.observedSeasons : null;
+  const seasonsOf = (l) => seasonsForLeague(l, runAt, 5, observedSeasons && observedSeasons[l.id] ? { observed: observedSeasons[l.id] } : undefined);
+  const SEASON_PAIRS = wantLeagues.reduce((sum, l) => sum + seasonsOf(l).length, 0); // 取りに行く「リーグ×シーズン」の数(1つにつき1リクエスト)
+  const NEEDED = SEASON_PAIRS + 2;
   if (apiBudget && typeof apiBudget.canAfford === "function" && !apiBudget.canAfford(NEEDED)) {
     return {
       ...existing, refreshed: false, leagueChecks: leagueCheckSummary, leagueCheckErrors: leagueChecks.errors.slice(0, 10),
@@ -174,12 +296,21 @@ async function ensureDataset(deps, runAt, opts) {
   // v102: ここから先は、保存済みの古い行を使わない。新しい行を作る前に手放して、古い行と新しい行を同時に持たないようにする
   existing = null;
   collect();
-  const rows = buildTrainingRows(fetched.matches, 10);
+  // v53: 地力ランキングの表示用(teamId→チーム名)。v105: ダービーの表の照合にも使う
+  const namesById = buildTeamNamesById(fetched.matches);
+  // ---- v105 G/F: 自前Elo・試合の事情の材料(作れなかった回は、行に付けない = 特徴量 0。理由は痕跡と目次に残す) ----
+  let v105 = null, v105Error = null;
+  try { v105 = buildV105Context(fetched.matches, runAt, namesById); }
+  catch (e) { v105 = null; v105Error = String((e && e.message) || e).slice(0, 160); noteVia(deps, "v105_context_build_failed", e); }
+  const rows = buildTrainingRows(fetched.matches, 10, v105 ? {
+    eloPre: v105.eloPre, derbyPairs: new Set(v105.meta.derbyPairs), seasonGames: v105.meta.seasonGames,
+    standardSeasons: new Set(v105.meta.standardSeasons),
+  } : undefined);
+  if (v105) v105.eloPre = null; // 試合ごとの値は行に付けたので手放す
   const fetchedCount = fetched.matches.length;
   const newMeta = {
     builtAt: runAt.toISOString(),
-    // v53: 地力ランキングの表示用(teamId→チーム名)。約200件・数KB。
-    namesById: buildTeamNamesById(fetched.matches),
+    namesById,
     seasons,
     // v102 ★2: 実際に取り込んだリーグ(照合に通ったものだけ)。これが「学習した大会」の根拠になる
     leagues: wantIds,
@@ -191,6 +322,8 @@ async function ensureDataset(deps, runAt, opts) {
     droppedOldest: fetched.droppedOldest || 0,           // 上限を超えて使わなかった古い試合の数(0 が正常)
     leagueChecks: leagueCheckSummary,                    // 新リーグの照合の結果(通った/通らなかった/まだ)
     leagueCheckErrors: leagueChecks.errors.slice(0, 10),
+    // v105: 行に自前Elo・試合の事情を付けられたか(付けられなかった回の行は、記録に補う表を作らない)
+    v105: v105 ? { ok: true, elo: v105.meta.elo, ms: v105.ms } : { ok: false, error: v105Error },
   };
   // ---- 検証で判明した欠陥の修正 ----
   //   保存の成否を捨てていたため、1件も保存できていない日でも
@@ -202,13 +335,19 @@ async function ensureDataset(deps, runAt, opts) {
   const saved = saveRes && saveRes.saved === true;
   // 保存できたら、取り込んだ新リーグを「学習した大会」に反映する(保存できていなければ反映しない)
   if (saved) activateFromMeta(newMeta);
+  // v105: 自前Elo の表・事情の目次・記録に補う値の表を保存する(過去試合の保存の成否に関わらず。今夜の学習と同じ材料から作ったもの)
+  let v105Saved = null;
+  if (v105) v105Saved = await saveV105Artifacts(deps, v105, buildCtxFeatMap(rows, runAt).map);
   return {
     rows, meta: { ...newMeta, ...(saveRes && saveRes.meta ? saveRes.meta : {}) },
     refreshed: saved,
     saved,
+    v105Ready: !!v105, v105Rebuilt: v105 ? { ...v105Summary(v105.meta), ms: v105.ms, saved: v105Saved } : { error: v105Error },
     leagueChecks: leagueCheckSummary, leagueCheckErrors: leagueChecks.errors.slice(0, 10),
     reasonJa: saved
-      ? `過去${seasons.length}シーズン×${wantLeagues.length}リーグから${fetchedCount}試合を取得し、${rows.length}件の学習データを作りました(APIリクエスト${fetched.requests}件)。`
+      // v106: 「過去5シーズン×15リーグ」と書いていたが、シーズンの数はリーグで違う(J1 は多くさかのぼる・暦年のリーグは翌年の番号も取りに行く)。
+      //   取りに行ったシーズンの数(リーグごとの合計)をそのまま書く
+      ? `${wantLeagues.length}リーグ・のべ${SEASON_PAIRS}シーズンから${fetchedCount}試合を取得し、${rows.length}件の学習データを作りました(APIリクエスト${fetched.requests}件)。`
         + ((saveRes && saveRes.reasonJa) ? saveRes.reasonJa : "")
       // v102: 1文ずつ独立した形にした(かっこの中に別の文を埋めない。強調の記号 ** は画面にそのまま出てしまうので使わない)
       : `過去試合${fetchedCount}件から${rows.length}件の学習データを作りましたが、保存に失敗しました。${(saveRes && saveRes.reasonJa) || "理由は記録できませんでした。"}今日の学習には使いますが、次回は取り直しになります。`,
@@ -348,6 +487,45 @@ function recordLoss(rec, w) {
   return { nll: -Math.log(Math.max(0.005, pFrac)), hit: po.predictedWinner === rec.actualWinner ? 1 : 0 };
 }
 /**
+ * v105: A(自社の記録で学ぶ重み)が今日採用した変更を、過去試合で確かめる(純関数)。
+ *   確かめる試合 = 前向きの交差検証で検証に使う期間(2つ目の時期から最後まで。その試合より前の試合だけで学んだレーティングつき)。
+ *   A は過去試合を一度も見ていないので、この期間はすべて A にとって標本外。
+ *   採用の前(preA)と後(postA)の 1件ごとの損失の差を束ね、B の「自社の記録での確認」と同じ許容幅で判定する:
+ *     LogLoss の悪化が guardMaxLoss(0.002)まで・的中率(モデル単独。過去試合には市場オッズが無い)の低下が accTolPt(0.5pt)まで。
+ * @returns {{checked, ok, reverted, n, gain, z, preLogLoss, postLogLoss, accPrePct, accPostPct, accDeltaPt, reasonJa}}
+ */
+function checkAOnCorpus(prepared, blocks, preA, postA, gate) {
+  const r4 = (x) => (Number.isFinite(x) ? Math.round(x * 10000) / 10000 : null);
+  const r1 = (x) => (Number.isFinite(x) ? Math.round(x * 10) / 10 : null);
+  const from = Array.isArray(blocks) && blocks.length > 1 ? blocks[1][0] : 0;
+  const diffs = [];
+  let n = 0, hitPre = 0, hitPost = 0, sPre = 0, sPost = 0;
+  for (let i = from; i < prepared.length; i++) {
+    const r = prepared[i];
+    if (!r || !r.features || !r.actualWinner) continue;
+    const a = recordLoss(r, preA), b = recordLoss(r, postA);
+    diffs.push(a.nll - b.nll); hitPre += a.hit; hitPost += b.hit; sPre += a.nll; sPost += b.nll; n++;
+  }
+  const minN = Number.isFinite(gate.minN) ? gate.minN : CORPUS_CV_DEFAULTS.minN;
+  if (n < minN) {
+    return { checked: false, ok: true, reverted: false, n, reasonJa: `過去試合の検証の期間が${n}件で、確認に必要な${minN}件に達していないため、自社の記録で採用した重みの確認は行っていません。` };
+  }
+  const st = pairedStats(diffs);
+  const accPrePct = r1((hitPre / n) * 100), accPostPct = r1((hitPost / n) * 100);
+  const accDeltaPt = r1(((hitPost - hitPre) / n) * 100);
+  const ok = st.gain !== null && st.gain >= -gate.guardMaxLoss && accDeltaPt >= -gate.accTolPt;
+  const sg = (v) => `${v >= 0 ? "+" : ""}${v}`;
+  const z = Number.isFinite(st.z) ? Math.round(st.z * 100) / 100 : null;
+  return {
+    checked: true, ok, reverted: !ok, n, gain: r4(st.gain), z,
+    preLogLoss: r4(sPre / n), postLogLoss: r4(sPost / n), accPrePct, accPostPct, accDeltaPt,
+    reasonJa: ok
+      ? `自社の記録で今日採用した重みを過去試合${n}件で確かめ、悪化していないことを確認しました(LogLoss ${r4(sPre / n)}→${r4(sPost / n)}・的中率の変化 ${sg(accDeltaPt)}pt)。`
+      : `自社の記録で今日採用した重みは、過去試合${n}件で悪化したため取り消しました(LogLoss ${r4(sPre / n)}→${r4(sPost / n)}・的中率の変化 ${sg(accDeltaPt)}pt/許容は LogLoss +${gate.guardMaxLoss} まで・的中率 −${gate.accTolPt}pt まで)。過去試合での調整は、取り消したあとの重みから行います。`,
+  };
+}
+
+/**
  * 過去試合の前向き交差検証。
  * @param {Array} rows 日付の昇順の行(buildTrainingRows の形。クラブElo・xG は呼び出し側で付けてあってよい)
  * @param {object} base 現行の重み
@@ -391,6 +569,12 @@ function corpusForwardCv(rows, base, runAt, ratingOpts, gate) {
       prepared[i] = { features: computeMatchFeatures(hc, ac, r.h2h || null), actualWinner: r.actualWinner, date: r.date, leagueId: r.leagueId ?? null };
     }
   }
+  // ---- v105: A が今日採用した変更の確認(悪化していれば、その前の重みを土台にして B の検証を行う) ----
+  let aCheck = null;
+  if (gate.preA && typeof gate.preA === "object" && isSaneWeights(gate.preA)) {
+    aCheck = checkAOnCorpus(prepared, blocks, gate.preA, base, gate);
+    if (aCheck.checked && !aCheck.ok) base = { ...gate.preA };
+  }
   // 学習するのは、過去試合に実際に値がある特徴量の重みだけ(fitHistoryWeights と同じ決め方)
   const presentKeys = new Set();
   const maps = { ...FEATURE_WEIGHT_MAP, ...FEATURE_SUM_WEIGHT_MAP };
@@ -424,7 +608,7 @@ function corpusForwardCv(rows, base, runAt, ratingOpts, gate) {
     finalWeights = fitOn(prepared, runAt.getTime());
     if (finalWeights && !isSaneWeights(finalWeights)) finalWeights = null;
   }
-  return { cv, decision, prepared, keys, finalWeights, foldWeights, blocks, ratingFits, fitMs: Date.now() - t0 };
+  return { cv, decision, prepared, keys, finalWeights, foldWeights, blocks, ratingFits, fitMs: Date.now() - t0, aCheck, baseUsed: base };
 }
 /**
  * 交差検証のリーグ別の内訳を、画面にそのまま出せる表にする(v101 までの「リーグ別の比較表」の代わり)。
@@ -516,9 +700,11 @@ function ownRecordsGuard(records, base, cand, gate) {
  *   全試合ぶんの特徴量(res.prepared)などの大きなデータは、この関数が戻るときに手放される。
  */
 function corpusCvGateStep(a) {
-  const { rows, base, runAt, ratingOpts, corpusGate, guardRecords, chooseDrawBand, drawBandDefault, onStep } = a;
+  const { rows, runAt, ratingOpts, corpusGate, guardRecords, chooseDrawBand, drawBandDefault, onStep } = a;
   const r4 = (x) => (Number.isFinite(x) ? Math.round(x * 10000) / 10000 : null);
-  const res = corpusForwardCv(rows, base, runAt, ratingOpts, { ...corpusGate, onStep });
+  const res = corpusForwardCv(rows, a.base, runAt, ratingOpts, { ...corpusGate, onStep, preA: a.preA || null });
+  // v105: A の変更を取り消した回は、その前の重みが土台(以下の確認・引き分け帯・保存はすべてこの土台から)
+  const base = res.baseUsed || a.base;
   const cv = res.cv;
   let ownGuard = null;
   let adoptW = null;
@@ -596,6 +782,7 @@ function corpusCvGateStep(a) {
   });
   return {
     ownGuard, corpusCv, cvLeagueTableJa, drawBandChosen, drawBandDetail, candidateWeights,
+    aCheck: res.aCheck || null, baseUsed: base, // v105
     drawStep, ungated, // v103
     oldEval: evalOf(cv.baseNll, cv.accBasePct),
     newEval: evalOf(cv.candNll, cv.accCandPct),
@@ -857,8 +1044,11 @@ async function tuneModelOnHistory(deps, currentWeights, runAt, opts) {
   await markPhase("開始");
   let ranToTheEnd = false;
   try {
-    const out = await tuneModelOnHistoryInner(deps, currentWeights, runAt, { ...(opts || {}), safeMode: guard.safeMode, crashGuard: guard, mem, markPhase });
+    const info = {};
+    const out = await tuneModelOnHistoryInner(deps, currentWeights, runAt, { ...(opts || {}), safeMode: guard.safeMode, crashGuard: guard, mem, markPhase, info });
     ranToTheEnd = !!(out && out.ran === true);
+    // v106: 学習の材料の中身(どの終わり方でも付ける。材料を読めなかった回は付かない)
+    if (out && typeof out === "object" && info.corpusByLeague) out.corpusByLeague = info.corpusByLeague;
     return out;
   } finally {
     // 正常に終わったとき・例外で終わったときは印を消す(処理ごと止まったときだけ残る)
@@ -884,9 +1074,27 @@ async function tuneModelOnHistoryInner(deps, currentWeights, runAt, opts) {
   //   従来は実行時刻の UTC 日付だったため、日本時間の早朝(UTC では前日)に動く毎日の学習では、
   //   成長ログ・精度の集計(日本時間の日付)より1日前の日付で記録されていた(中身の計算には影響なし。表示上の日付のずれ)。
   const recordDateKey = (opts && typeof opts.dateKey === "string" && /^\d{4}-\d{2}-\d{2}$/.test(opts.dateKey)) ? opts.dateKey : runAt.toISOString().slice(0, 10);
-  const ds = await ensureDataset(deps, runAt, { safeMode, collect: () => mem.collect() });
+  const ds = await ensureDataset(deps, runAt, { safeMode, collect: () => mem.collect(), observedSeasons: opts && opts.observedSeasons });
   mem.collect();
   mem.snap("afterDataset");
+  // v106: 学習の材料の中身(リーグごとの試合数・いちばん新しい試合の日・いちばん新しいシーズン)。
+  //   「予想しているリーグの最近の試合が、材料に入っているか」の点検(sanityChecks.corpusFreshness)と、日次の報告に使う。
+  //   軽い設定(新しいほうのブロックだけ読む日)は、試合数が全部ではないので印を付ける(いちばん新しい日は、そのまま正しい)。
+  //   builtAt = 材料を作り直した時刻(この時刻より十分前に終わった試合は、材料に入っているはず。点検はそこまでの記録と比べる)
+  if (opts && opts.info && typeof opts.info === "object") {
+    try { opts.info.corpusByLeague = { partial: safeMode, builtAt: (ds.meta && typeof ds.meta.builtAt === "string") ? ds.meta.builtAt : null, byLeague: sanityChecks.corpusByLeagueOf(ds.rows) }; }
+    catch (e) { noteVia(deps, "corpus_summary_failed", e); }
+  }
+  // ---- v105: 行に自前Elo・試合の事情が付いているか(今夜作り直した行、または v105 の形で保存した行) ----
+  //   付いているときだけ、自社の記録に補う値の表を作る(付いていない行から作ると「差 0」を補ってしまう)。
+  const v105Ready = ds.v105Ready === true
+    || !!(ds.meta && ds.meta.rowsVersion === ROWS_VERSION && ds.meta.v105 && ds.meta.v105.ok === true);
+  const v105Info = {
+    ready: v105Ready,
+    rebuilt: ds.v105Rebuilt || null,
+    coverage: v105RowCoverage(ds.rows),
+    enrichMapFixtures: 0, guardRecords: 0, guardEnriched: 0,
+  };
   await markPhase("過去試合の読み込みのあと");
 
   // ---- v57: クラブElo(clubelo.com)の履歴を各試合の文脈へ付与 ----
@@ -945,7 +1153,10 @@ async function tuneModelOnHistoryInner(deps, currentWeights, runAt, opts) {
     };
   }
 
-  const base = { ...currentWeights };
+  let base = { ...currentWeights };
+  // v105: 保存するときの版の番号は、今日の土台(A を取り消した回は A の前の重み)ではなく、いま保存されている重みの版の次にする
+  const storedVersion = Number.isFinite(currentWeights && currentWeights.version) ? currentWeights.version : 0;
+  let aCheckToday = null; // v105: A が今日採用した変更の、過去試合での確認(しなかった回は null)
 
   // ---- 基準モデルの固定(共同開発者の要求:採用後も毎日、旧モデルと比較し続ける) ----
   //   一度だけ「改修前のモデル」を保存し、以後この基準と比べ続ける。
@@ -1235,12 +1446,27 @@ async function tuneModelOnHistoryInner(deps, currentWeights, runAt, opts) {
     if (typeof deps.heartbeat === "function") await deps.heartbeat("過去試合の交差検証");
     // v102: 交差検証の本体は同期の関数(corpusCvGateStep)にした。全試合ぶんの特徴量など、検証の中で使う大きなデータは
     //   その関数の中だけで持ち、戻るときに手放す(ここに置くと、この関数が終わるまで残る。実測で約19.5MB)。
+    // v105: 自社の記録での確認に、v105 より前の記録の5つの特徴量を、学習の材料の行から補う(記録そのものは書き換えない)
+    let guardRecordsUsed = opts && opts.guardRecords;
+    if (v105Ready && Array.isArray(guardRecordsUsed)) {
+      const fm = buildCtxFeatMap(ds.rows, runAt);
+      v105Info.enrichMapFixtures = fm.n;
+      v105Info.guardRecords = guardRecordsUsed.length;
+      guardRecordsUsed = guardRecordsUsed.map((r) => {
+        const e = contextFeatures.enrichRecordFeatures(r, fm.map, { replaceEnriched: true });
+        if (e !== r) v105Info.guardEnriched++;
+        return e;
+      });
+    }
     const step = corpusCvGateStep({
       rows: ds.rows, base, runAt, corpusGate,
       ratingOpts: { xgAlpha: xgAlphaChosen, xi: xiChosen, perLeagueHomeAdv: homeAdvModeChosen === "perLeague" },
-      guardRecords: opts && opts.guardRecords, chooseDrawBand, drawBandDefault: DRAW_BAND_DEFAULT,
+      guardRecords: guardRecordsUsed, chooseDrawBand, drawBandDefault: DRAW_BAND_DEFAULT,
       onStep: () => mem.collect(),
+      preA: opts && opts.preA ? opts.preA : null, // v105: A が今日採用した変更の前の重み(採用していなければ null)
     });
+    aCheckToday = step.aCheck || null;
+    if (aCheckToday && aCheckToday.reverted && step.baseUsed) base = { ...step.baseUsed };
     if (typeof deps.heartbeat === "function") await deps.heartbeat("過去試合の交差検証のあと");
     ownGuard = step.ownGuard; corpusCv = step.corpusCv; cvLeagueTableJa = step.cvLeagueTableJa;
     drawStep = step.drawStep; ungated = step.ungated; // v103
@@ -1349,6 +1575,8 @@ async function tuneModelOnHistoryInner(deps, currentWeights, runAt, opts) {
     date: recordDateKey,
     ranAt: runAt.toISOString(),
     datasetSize: ds.rows.length,
+    v105: v105Info, // v105: 自前Elo・試合の事情(行に付いた数・今夜の作り直しの中身・自社の記録に補った数)
+    aCheck: aCheckToday ? { ...aCheckToday } : null, // v105: A が今日採用した変更の、過去試合での確認(取り消したか)
       clubEloRows: clubEloRowsCount, // v57: Elo付きで学習に使えた試合数(実測)
       xgAlpha: xgAlphaChosen, xgAlphaDetail, xgRows: xgRowsCount, // v57: xGブレンドの実測
       xi: xiChosen, xiDetail, // v71③: 時間減衰ξの実測(候補ごとの検証LogLossと選ばれた値)
@@ -1520,13 +1748,16 @@ async function tuneModelOnHistoryInner(deps, currentWeights, runAt, opts) {
   if (upstashEnabled) {
     // v103 ★5: 引き分けの表が変わる回(始める・値を更新する・やめる)は、重みの採否に関わらず保存する
     const drawChange = !!(drawStep && drawStep.ran === true && (drawStep.change === "start" || drawStep.change === "update" || drawStep.change === "remove"));
-    if (decision.adopt || drawChange) {
+    const aReverted = !!(aCheckToday && aCheckToday.reverted); // v105: A の変更を取り消す回は、採用が無くても保存する
+    if (decision.adopt || drawChange || aReverted) {
       // v102(B): 交差検証で採用した日は、重みの最終更新日時も進める(「何日据え置きか」の表示が実態と合うように)
-      const merged = { ...base, ...(decision.adopt ? record.newParams : {}), version: (base.version || 0) + 1, ...(corpusGate.mode === "cv" ? { updatedAt: runAt.toISOString() } : {}) };
+      // v105: 版の番号は、いま保存されている重みの版の次(A を取り消した回は、土台の版が保存済みの版より小さい)
+      const merged = { ...base, ...(decision.adopt ? record.newParams : {}), version: Math.max(storedVersion, base.version || 0) + 1, ...((corpusGate.mode === "cv" || aReverted) ? { updatedAt: runAt.toISOString() } : {}) };
       if (drawChange) {
         if (drawStep.table) merged.drawByLeague = drawStep.table; else delete merged.drawByLeague;
       }
       const ok = await upstashSetJSON("learn:weights", merged);
+      if (aReverted && record.aCheck) record.aCheck.saved = ok !== false; // v105: 取り消しを保存できたか
       if (ok === false) {
         if (decision.adopt) {
           record.adopted = false;
@@ -1581,6 +1812,8 @@ async function tuneModelOnHistoryInner(deps, currentWeights, runAt, opts) {
     method: record.method,
     leagueChecks: record.leagueChecks, leagueCheckErrors: record.leagueCheckErrors,
     leaguesInDataset: record.leaguesInDataset, droppedOldest: record.droppedOldest,
+    v105: record.v105,
+    aCheck: record.aCheck, // v105
   };
 }
 
@@ -1600,6 +1833,7 @@ async function getTuningHistory(deps, limit) {
 module.exports = {
   TUNING_LOG_KEY, BASELINE_KEY, LEAGUE_NAMES_JA, REFRESH_DAYS, COARSE_GRID,
   seasonsToFetch, ensureDataset, searchParams, tuneModelOnHistory, getTuningHistory, fitHistoryWeights,
+  buildV105Context, buildCtxFeatMap, saveV105Artifacts, v105RowCoverage, v105Summary, checkAOnCorpus, // v105
   // v102(B)
   CORPUS_CV_DEFAULTS, corpusGateOptions, corpusForwardCv, ownRecordsGuard, recordLoss,
   composeCorpusCvReasonJa, cvLeagueRows, formatCvLeagueTableJa,

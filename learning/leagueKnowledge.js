@@ -121,10 +121,13 @@ async function collectLeagueKnowledge(deps, runAt, dateKey) {
       }
       const entity = leagueEntityKey(league);
       let touchedThisLeague = false;
+      // v105: リーグの今のシーズン(暦年の MLS・ブラジルなどの 1〜6月に、終わった前のシーズンの順位を「今の順位」にしない)。
+      //   表が無い日は決まり(7月で切り替え)のまま。決まりより新しい側にだけ動く
+      const seasonL = (typeof deps.leagueSeasonOf === "function") ? Math.max(season, Number(deps.leagueSeasonOf(leagueId)) || season) : season;
 
       // ---- 順位(+実質的に日程・試合結果: played/formを含む) ----
       try {
-        const data = await callApiFootball("/standings", { league: leagueId, season });
+        const data = await callApiFootball("/standings", { league: leagueId, season: seasonL });
         const statement = formatStandingsStatement(league, data && data.response);
         if (statement) {
           const result = await knowledgeStore.saveKnowledgeItem({
@@ -139,7 +142,7 @@ async function collectLeagueKnowledge(deps, runAt, dateKey) {
 
       // ---- 得点ランキング ----
       try {
-        const data = await callApiFootball("/players/topscorers", { league: leagueId, season });
+        const data = await callApiFootball("/players/topscorers", { league: leagueId, season: seasonL });
         const statement = formatTopListStatement(league, data && data.response, "goals");
         if (statement) {
           const result = await knowledgeStore.saveKnowledgeItem({
@@ -154,7 +157,7 @@ async function collectLeagueKnowledge(deps, runAt, dateKey) {
 
       // ---- アシストランキング ----
       try {
-        const data = await callApiFootball("/players/topassists", { league: leagueId, season });
+        const data = await callApiFootball("/players/topassists", { league: leagueId, season: seasonL });
         const statement = formatTopListStatement(league, data && data.response, "assists");
         if (statement) {
           const result = await knowledgeStore.saveKnowledgeItem({

@@ -35,6 +35,8 @@
 // 予測対象クラブが所属している確認済みリーグ(PSV・ベンフィカ・ガラタサライ・
 // クラブ・ブルッヘ等)。**予測を出しているのに学習データが無かったリーグ**を
 // 埋めるのが目的で、学習データはおよそ5,700件→9,000件超になる。
+const contextFeatures = require("./contextFeatures"); // v105 F: 休養日数・欧州カップ戦・終盤の争い・ダービー(本番の予想と同じ関数)
+const ownElo = require("./ownElo"); // v105 G: 試合前の自前Elo の取り出し(preOf)
 const DEFAULT_BACKFILL_LEAGUES = [
   { id: 39, nameJa: "プレミアリーグ" },
   { id: 140, nameJa: "ラ・リーガ" },
@@ -64,7 +66,11 @@ const DEFAULT_BACKFILL_LEAGUES = [
   // (backfill_failed:league=…)が正直に残り、他リーグの学習は影響を受けない。
   // このリストを増やすと、learnedCompetitions.js の「学習した大会」判定と、
   // 日次の「学習済み大会の全試合を予測対象に足す」処理も自動で追従する。
-  { id: 98, nameJa: "J1リーグ" },
+  // v106(2026年12月16日・利用者の指示「J1のチームのこれまでの試合を学習して精度を上げてほしい」):
+  //   historySeasons = ほかのリーグより多くさかのぼるシーズンの数(J1 は 3 = 2019年ぶんから)。
+  //   あわせて、提供元が J1 の 2026/27 に「翌年」の番号(2027)を付けているため、これまで今季の J1 が1試合も入っていなかったのを直した
+  //   (下の seasonsForLeague と seasonRule.js の説明)。
+  { id: 98, nameJa: "J1リーグ", historySeasons: 3 },
   { id: 40, nameJa: "チャンピオンシップ(イングランド2部)" },
   { id: 71, nameJa: "ブラジル全国選手権" },
   // ---- v102 ★2(2026年11月17日・利用者の決定 11/12): 学習リーグの拡張 15大会 → 最大31大会 ----
@@ -123,24 +129,43 @@ function activeLeagueIds() { return DEFAULT_BACKFILL_LEAGUES.filter((l) => isLea
 function activeBackfillLeagues() { return DEFAULT_BACKFILL_LEAGUES.filter((l) => isLeagueActive(l.id)); }
 
 // 1月〜12月で1シーズンのリーグ(MLS・北欧・ブラジル・J1)。シーズンの年の数え方が、秋に始まるリーグと違う。
-const CALENDAR_YEAR_LEAGUE_IDS = new Set([98, 71, 253, 113, 103]);
+//   v105: 一覧は seasonRule.js に移した(予想・収集のシーズンの数え方と同じものを使う)。ここからもこれまでどおり書き出す
+const { CALENDAR_YEAR_LEAGUE_IDS, nextLabelSeason, toSeason, MAX_SEASON_AHEAD } = require("./seasonRule");
 /**
  * そのリーグで取得するシーズン(年)の一覧。新しい順。
  *   ・秋に始まるリーグ … 7月以降はその年、6月までは前の年が「今のシーズン」(従来どおり)
  *   ・暦年のリーグ     … その年が「今のシーズン」。1〜6月は始まったばかりで試合が少ないので、1つ多く(6シーズン)さかのぼる
  *     (従来は暦年のリーグも秋始まりと同じ数え方で、1〜6月は新しいシーズンを取りに行っていなかった)
+ *   v106:
+ *   ・暦年のリーグの 7〜12月は、翌年の番号も取りに行く(J1 の 2026/27 は番号 2027。ほかの暦年のリーグでは空の応答 = 0試合で、何も変わらない)
+ *   ・league.historySeasons があれば、そのぶん古いシーズンも取りに行く(J1)
+ *   ・opts.observed = その日の実際の試合で見た番号(このリーグのもの)。一覧より新しい番号があれば足す
+ *     (提供元の番号の付け方が、ここの決まりと違っていても、試合がある限り取りこぼさない。今年 + 1 まで)
+ * @param {{id:number, historySeasons?:number}} league
+ * @param {Date} runAt
+ * @param {number} [count] 基本のシーズン数(既定 5)
+ * @param {{observed?:Iterable<number>}} [opts]
  */
-function seasonsForLeague(league, runAt, count) {
+function seasonsForLeague(league, runAt, count, opts) {
   const n = count || 5;
   const y = runAt.getUTCFullYear(), m = runAt.getUTCMonth() + 1;
+  const extra = league && Number.isInteger(league.historySeasons) && league.historySeasons > 0 ? league.historySeasons : 0;
   const out = [];
   if (league && CALENDAR_YEAR_LEAGUE_IDS.has(league.id)) {
-    const total = n + (m <= 6 ? 1 : 0);
+    const total = n + (m <= 6 ? 1 : 0) + extra;
     for (let i = 0; i < total; i++) out.push(y - i);
-    return out;
+    const next = nextLabelSeason(league.id, runAt);
+    if (next !== null) out.unshift(next);
+  } else {
+    const current = m >= 7 ? y : y - 1;
+    for (let i = 0; i < n + extra; i++) out.push(current - i);
   }
-  const current = m >= 7 ? y : y - 1;
-  for (let i = 0; i < n; i++) out.push(current - i);
+  // その日の実際の試合で見た番号: 一覧のいちばん新しい番号より新しく、今年 + 1 までのものだけ足す(古い番号・先すぎる番号は足さない)
+  const observed = opts && opts.observed ? [...opts.observed].map(toSeason).filter((v) => v !== null) : [];
+  for (const sn of observed) {
+    if (sn > out[0] && sn <= y + MAX_SEASON_AHEAD && !out.includes(sn)) out.unshift(sn);
+  }
+  out.sort((a, b) => b - a);
   return out;
 }
 
@@ -294,6 +319,9 @@ async function fetchSeason(callApiFootball, leagueId, season) {
         awayName: r.teams.away.name,
         hg: ft ? ft.home : r.goals.home,
         ag: ft ? ft.away : r.goals.away,
+        // v105 N: ハーフタイムの得点(無ければ入れない。推測で埋めない)
+        ...((r.score && r.score.halftime && Number.isFinite(r.score.halftime.home) && Number.isFinite(r.score.halftime.away))
+          ? { th: r.score.halftime.home, ta: r.score.halftime.away } : {}),
         ...(ft ? { finishedStatus: st } : {}), // 延長/PK決着だったことを正直に残す
       });
     }
@@ -391,8 +419,16 @@ const FORM_WINDOW = 5;                 // 本番の computeFormScore と同じ
 const FATIGUE_WINDOW_MS = 7 * 24 * 60 * 60 * 1000; // 本番の computeFatigueFeature と同じ
 const H2H_KEEP = 10;                   // 本番の /fixtures/headtohead?last=10 と同じ
 const DOMESTIC_TABLE_FRESH_MS = 45 * 24 * 60 * 60 * 1000; // カップ戦で国内リーグの表を使えるのは、最後の国内リーグ戦から45日以内
-function buildTrainingRows(matches, window) {
+function buildTrainingRows(matches, window, opts) {
   const W = window || 10;
+  // v105: 自前Elo(試合前の値)・ダービーの組・リーグごとの1シーズンの試合数(渡されなければ、その項目は null = 特徴量 0)
+  const o = opts || {};
+  const eloPre = o.eloPre instanceof Map ? o.eloPre : null;
+  const derbyPairs = o.derbyPairs instanceof Set ? o.derbyPairs : null;
+  const seasonGames = o.seasonGames && typeof o.seasonGames === "object" ? o.seasonGames : null;
+  // 終盤の争いを数える「リーグ:シーズン」(数えるリーグのうち、形が普通のシーズンだけ。渡されなければ数えない)
+  const standardSeasons = o.standardSeasons instanceof Set ? o.standardSeasons : null;
+  const seasonTables = new Map(); // v105: "リーグ:シーズン" → Map(チーム → {teamId, pts, played, gf, ga, gd})(終盤の争いの判定用)
   const hist = new Map();      // teamId -> [{t, gf, ga, isHome, win}](直近40試合)
   const table = new Map();     // "リーグ:シーズン:チーム" -> {pts, played}(国内リーグの順位表。その時点まで)
   const domestic = new Map();  // teamId -> { key: "リーグ:シーズン:チーム", t }(そのチームが最後に出た国内リーグの表と、その試合の時刻)
@@ -450,6 +486,34 @@ function buildTrainingRows(matches, window) {
     const kickoffMs = Date.parse(m.date);
     const hCtx = statsOf(m.homeId, true, kickoffMs, m);
     const aCtx = statsOf(m.awayId, false, kickoffMs, m);
+    // ---- v105: 試合の事情・自前Elo(本番の予想と同じ関数・同じ定義。この試合より前の情報だけ) ----
+    if (hCtx && aCtx) {
+      const hr = contextFeatures.restAndEuroOf(hist.get(m.homeId) || [], kickoffMs);
+      const ar = contextFeatures.restAndEuroOf(hist.get(m.awayId) || [], kickoffMs);
+      hCtx.restDays = hr.restDays; hCtx.euroLoad = hr.euroLoad;
+      aCtx.restDays = ar.restDays; aCtx.euroLoad = ar.euroLoad;
+      let hs = null, as = null;
+      if (!cupIds.has(m.leagueId) && seasonGames && standardSeasons && standardSeasons.has(`${m.leagueId}:${m.season}`)) {
+        const tbl = seasonTables.get(`${m.leagueId}:${m.season}`);
+        const sg = Number(seasonGames[m.leagueId]);
+        if (tbl && Number.isFinite(sg)) {
+          const sum = contextFeatures.tableSummaryOf([...tbl.values()]);
+          const one = (teamId) => {
+            const t = tbl.get(teamId);
+            if (!sum || !t) return null;
+            return contextFeatures.stakesOf({ pts: t.pts, played: t.played, rank: sum.rankOf.get(teamId) },
+              { teamCount: sum.teamCount, leaderPts: sum.leaderPts, dropLinePts: sum.dropLinePts, seasonGames: sg });
+          };
+          hs = one(m.homeId); as = one(m.awayId);
+        }
+      }
+      hCtx.stakes = hs; aCtx.stakes = as;
+      const pre = eloPre ? ownElo.preOf(eloPre, m.id) : null;
+      hCtx.ownElo = pre && Number.isFinite(pre.home) ? pre.home : null;
+      aCtx.ownElo = pre && Number.isFinite(pre.away) ? pre.away : null;
+      const dy = derbyPairs ? contextFeatures.derbyOf(m.homeId, m.awayId, derbyPairs) : null;
+      hCtx.derby = dy; aCtx.derby = dy;
+    }
     const pairKey = m.homeId < m.awayId ? `${m.homeId}-${m.awayId}` : `${m.awayId}-${m.homeId}`;
     // 両チームとも十分な履歴がある試合だけを学習に使う
     if (hCtx && aCtx) {
@@ -476,12 +540,15 @@ function buildTrainingRows(matches, window) {
         actualHomeGoals: m.hg,
         actualAwayGoals: m.ag,
         actualWinner: m.hg > m.ag ? "home" : m.hg < m.ag ? "away" : "draw",
+        // v105 N: ハーフタイムの得点(前半/後半の割合を測る。無ければ null)
+        htHome: Number.isFinite(m.th) ? m.th : null,
+        htAway: Number.isFinite(m.ta) ? m.ta : null,
       });
     }
     // この試合の結果を履歴へ反映(次の試合以降にだけ影響する = リークしない)
     const push = (teamId, gf, ga, isHome) => {
       const arr = hist.get(teamId) || [];
-      arr.push({ t: kickoffMs, date: m.date, gf, ga, isHome, win: gf > ga });
+      arr.push({ t: kickoffMs, date: m.date, gf, ga, isHome, win: gf > ga, leagueId: m.leagueId }); // v105: 大会(欧州カップ戦の疲れ)
       if (arr.length > 40) arr.shift();
       hist.set(teamId, arr);
     };
@@ -499,6 +566,17 @@ function buildTrainingRows(matches, window) {
       };
       bump(m.homeId, m.hg, m.ag);
       bump(m.awayId, m.ag, m.hg);
+      // v105: 終盤の争いの判定用の順位表(得失点差つき)
+      const sk = `${m.leagueId}:${m.season}`;
+      if (!seasonTables.has(sk)) seasonTables.set(sk, new Map());
+      const st = seasonTables.get(sk);
+      const bump2 = (teamId, gf, ga) => {
+        const e = st.get(teamId) || { teamId, pts: 0, played: 0, gf: 0, ga: 0, gd: 0 };
+        e.pts += gf > ga ? 3 : gf === ga ? 1 : 0; e.played += 1; e.gf += gf; e.ga += ga; e.gd = e.gf - e.ga;
+        st.set(teamId, e);
+      };
+      bump2(m.homeId, m.hg, m.ag);
+      bump2(m.awayId, m.ag, m.hg);
     }
     // 直接対戦の履歴
     const list = meetings.get(pairKey) || [];
@@ -534,7 +612,8 @@ function timeDecayWeight(matchDateIso, referenceMs, xi) {
 // v53: 保存フォーマットの版。3 = チームID(hi/ai)+meta.namesById(チームID→名前)。
 // 版が上がると modelTuning 側が週1回の更新日を待たずに作り直す。
 // v102: 4 = 特徴量を本番と同じ定義にした行(フォーム5試合・シーズンの勝点・連戦・対戦成績)+小さい保存形式(下の packCtx)。
-const ROWS_VERSION = 4;
+// v105: 5 = 試合の番号(i)・ハーフタイムの得点(th/ta)・試合の事情(休養日数・欧州カップ戦・終盤の争い)・自前Elo・ダービーの印を足した行。
+const ROWS_VERSION = 5;
 const BACKFILL_SHARD_SIZE = 1200;                       // 1ブロックあたりの試合数
 const BACKFILL_MAX_SHARDS = 45;                          // v102 ★2: 24→45(上限54,000件。31大会×5シーズンが切り詰め無しで収まる)
 // ---- v102: 行の保存形式 v4 ----
@@ -542,14 +621,22 @@ const BACKFILL_MAX_SHARDS = 45;                          // v102 ★2: 24→45(�
 //   学習リーグを増やすと行数が約2倍になるので、項目名を持たない配列にして1行 約150バイトにする
 //   (1ブロック 1,200行で約420KB → 約180KB。保存先の1リクエストの上限 1MB に対して余裕を持たせる)。
 //   並び: [フォーム, 平均得点, 平均失点, 1試合あたり勝点, 会場別の勝率, 直前7日の試合数, 直近の試合数]
-const packCtx = (c, isHome) => [
-  c.formScore ?? null, c.avgGoalsFor ?? null, c.avgGoalsAgainst ?? null, c.pointsPerGame ?? null,
-  (isHome ? c.homeVenueWinRate : c.awayVenueWinRate) ?? null, c.matchesLast7Days ?? null, c.sampleSize ?? null,
-];
+//   v105(v5): 後ろに [休養日数, 欧州カップ戦(1/0), 終盤の争い(1/0), 自前Elo, ダービー(1/0)] を足す(v4 の行には無い = null)
+//   末尾の null は書かない(読み出しでは、無い項目は null。保存の大きさを抑える)
+const packCtx = (c, isHome) => {
+  const a = [
+    c.formScore ?? null, c.avgGoalsFor ?? null, c.avgGoalsAgainst ?? null, c.pointsPerGame ?? null,
+    (isHome ? c.homeVenueWinRate : c.awayVenueWinRate) ?? null, c.matchesLast7Days ?? null, c.sampleSize ?? null,
+    c.restDays ?? null, c.euroLoad ?? null, c.stakes ?? null, c.ownElo ?? null, c.derby ?? null,
+  ];
+  while (a.length > 7 && a[a.length - 1] === null) a.pop();
+  return a;
+};
 const unpackCtx = (a, isHome) => ({
   formScore: a[0] ?? null, avgGoalsFor: a[1] ?? null, avgGoalsAgainst: a[2] ?? null, pointsPerGame: a[3] ?? null,
   homeVenueWinRate: isHome ? (a[4] ?? null) : null, awayVenueWinRate: isHome ? null : (a[4] ?? null),
   matchesLast7Days: a[5] ?? null, sampleSize: a[6] ?? null,
+  restDays: a[7] ?? null, euroLoad: a[8] ?? null, stakes: a[9] ?? null, ownElo: a[10] ?? null, derby: a[11] ?? null,
 });
 const backfillShardKey = (i) => `${BACKFILL_KEY}:s${i}`;
 
@@ -564,6 +651,9 @@ async function saveDataset(deps, rows, meta) {
     h: packCtx(r.homeCtx || {}, true), a: packCtx(r.awayCtx || {}, false),
     q: r.h2h ? [r.h2h.homeSideWins ?? null, r.h2h.awaySideWins ?? null, r.h2h.sampleSize ?? null] : null,
     hg: r.actualHomeGoals, ag: r.actualAwayGoals,
+    // v105: 試合の番号(自社の予想の記録と突き合わせる)・ハーフタイムの得点
+    i: r.fixtureId ?? null,
+    ...(Number.isFinite(r.htHome) && Number.isFinite(r.htAway) ? { th: r.htHome, ta: r.htAway } : {}),
   });
   const total = rows.length;
   const shardCount = Math.min(BACKFILL_MAX_SHARDS, Math.max(1, Math.ceil(total / BACKFILL_SHARD_SIZE)));
@@ -625,6 +715,9 @@ async function loadDataset(deps, opts) {
       homeCtx: v4 ? unpackCtx(r.h, true) : r.h, awayCtx: v4 ? unpackCtx(r.a, false) : r.a,
       ...(Array.isArray(r.q) ? { h2h: { homeSideWins: r.q[0] ?? null, awaySideWins: r.q[1] ?? null, sampleSize: r.q[2] ?? null } } : {}),
       actualHomeGoals: r.hg, actualAwayGoals: r.ag, actualWinner: r.w || winnerOf(r.hg, r.ag),
+      // v105: 試合の番号・ハーフタイムの得点(v4 以前の保存分には無い = null)
+      fixtureId: Number.isFinite(r.i) ? r.i : null,
+      htHome: Number.isFinite(r.th) ? r.th : null, htAway: Number.isFinite(r.ta) ? r.ta : null,
     };
   };
   // v102: 保存用の形(軽い形)は、ブロックごとに学習用の形へ直してすぐ手放す(全件ぶんを二重に持たない)

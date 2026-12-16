@@ -23,6 +23,7 @@
  */
 
 const { findClub } = require("./clubUniverse");
+const { fetchableMissingOf } = require("./predictionModel"); // v105.1: 「取りに行けば埋まるはずだったデータ」だけを数える
 
 const AGENDA_KEY_LATEST = "learn:agenda:latest";
 const AGENDA_KEY_PREFIX = "learn:agenda:";
@@ -134,8 +135,10 @@ function buildLearningAgenda(resolvedRecords, topFailureReasons, opts) {
   let missedWithMissing = 0;
   for (const r of records) {
     if (r.correct) continue;
-    const mf = Array.isArray(r.missingFeatures) ? r.missingFeatures
+    const mfRaw = Array.isArray(r.missingFeatures) ? r.missingFeatures
       : (Array.isArray(r.failureReasons) ? ((r.failureReasons.find((x) => x && x.id === "data_missing") || {}).missingFeatures || []) : []);
+    // v105.1: 取りに行っても埋まらないもの(止まっている提供元のクラブElo・得点ランキングに該当なし)は数えない
+    const mf = fetchableMissingOf(r, mfRaw);
     if (!mf.length) continue;
     missedWithMissing++;
     for (const k of mf) missCounts.set(k, (missCounts.get(k) || 0) + 1);

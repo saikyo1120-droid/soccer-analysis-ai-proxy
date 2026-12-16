@@ -19,7 +19,7 @@
  *   利用者への配信は保存済みJSONの読み出し(+10分キャッシュ)のみ。
  */
 const { computeMarketProbs } = require("./accuracyTracker");
-const { describeWeightsHistoryEntry, classifyFixtureOfficial } = require("./predictionModel");
+const { describeWeightsHistoryEntry, classifyFixtureOfficial, countableFailureReasons } = require("./predictionModel");
 const { CLUB_UNIVERSE } = require("./clubUniverse");
 
 const DIGEST_LATEST_KEY = "learn:digest:latest";
@@ -123,7 +123,7 @@ function marketPctForPick(r) {
 function topReasonJa(r) {
   const ctx = Array.isArray(r.contextualFailureReasons) ? r.contextualFailureReasons : [];
   if (ctx.length && ctx[0] && ctx[0].labelJa) return ctx[0].labelJa;
-  const fr = Array.isArray(r.failureReasons) ? r.failureReasons : [];
+  const fr = countableFailureReasons(r.failureReasons); // v105.1: 古い数え方の「データ不足」(クラブElo・得点ランキングだけ)は理由に出さない
   if (fr.length && fr[0] && fr[0].labelJa) return fr[0].labelJa;
   return null;
 }

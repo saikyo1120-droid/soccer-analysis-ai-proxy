@@ -371,6 +371,7 @@ async function collectPlayerKnowledge(deps, runAt, dateKey) {
   const {
     callApiFootball, knowledgeStore, upstashEnabled, upstashGetJSON, upstashSetJSON,
     apiBudget, playerUpdateCap, searchLeagues, playerList,
+    leagueSeasonOf, // v105: リーグの今のシーズン(無ければ決まりのまま)
   } = deps;
   const season = seasonForDate(runAt);
   const cap = Number.isFinite(playerUpdateCap) ? playerUpdateCap : PLAYER_UPDATE_CAP_DEFAULT;
@@ -412,6 +413,7 @@ async function collectPlayerKnowledge(deps, runAt, dateKey) {
     let recent5 = null;
     let recent10 = null;
     let ratingHistory = null;
+    let playerSeason = season; // v105: この選手の成績・怪我を引いたシーズン
 
     try {
       // ---- 選手IDの解決(キャッシュ済みなら追加リクエスト0) ----
@@ -443,6 +445,24 @@ async function collectPlayerKnowledge(deps, runAt, dateKey) {
             apiPlayer = row ? row.player : null;
             primaryStats = row ? pickPrimaryStats(row.statistics) : null;
             realStats = primaryStats ? computePlayerRealStats(primaryStats) : null;
+            // v105: 主に出ている大会のリーグの今のシーズンが新しければ(暦年の MLS などの 1〜6月)、そのシーズンで引き直す。
+            //   新しいシーズンの成績が無ければ(まだ登録されていない等)、いま取った成績のまま
+            const lgOfStats = primaryStats && primaryStats.league ? Number(primaryStats.league.id) : NaN;
+            const seasonNowOfLeague = (typeof leagueSeasonOf === "function" && Number.isFinite(lgOfStats)) ? Number(leagueSeasonOf(lgOfStats)) : season;
+            if (Number.isFinite(seasonNowOfLeague) && seasonNowOfLeague > season) {
+              const budget2 = reserve(1, `${player.nameJa}の今季データ取得`);
+              if (budget2.allowed) {
+                const data2 = await callApiFootball("/players", { id: playerId, season: seasonNowOfLeague });
+                const row2 = ((data2 && data2.response) || [])[0] || null;
+                const ps2 = row2 ? pickPrimaryStats(row2.statistics) : null;
+                if (ps2) {
+                  apiPlayer = row2.player || apiPlayer;
+                  primaryStats = ps2;
+                  realStats = computePlayerRealStats(ps2);
+                  playerSeason = seasonNowOfLeague;
+                }
+              }
+            }
           } catch (e) {
             notes.all = `選手データの取得に失敗しました(${e.code || e.message})。明日の実行で再試行します。`;
             errors.push(`player_fetch_failed:${player.nameEn}:${e.code || e.message}`);
@@ -472,7 +492,7 @@ async function collectPlayerKnowledge(deps, runAt, dateKey) {
         const budget = reserve(1, `${player.nameJa}の負傷詳細取得`);
         if (budget.allowed) {
           try {
-            const data = await callApiFootball("/injuries", { player: playerId, season });
+            const data = await callApiFootball("/injuries", { player: playerId, season: playerSeason });
             injuries = (data && data.response) || [];
           } catch (e) {
             // 詳細が取れなくても「負傷中」という事実は残せるので、致命的ではない

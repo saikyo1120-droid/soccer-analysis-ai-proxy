@@ -62,6 +62,15 @@ const EXTENDED_DEFAULT_WEIGHTS = {
   // 一切影響しない。毎日の重み学習(ホールドアウト検証つき)が改善を実測した
   // ときだけ重みが付く(人手では決めない)。
   squadRatingSensitivity: 0,
+  // ---- v105(2026年12月・利用者の決定 11/12「E〜I は v103 の実装後に」・11/14「L と N も一緒に」) ----
+  // どれも既定値 0 = 関門(過去試合の交差検証・自社の記録の確認・挑戦者)で改善が確かめられて重みが付くまで、予想は1ビットも変わらない。
+  ownEloSensitivity: 0,      // G: 自前Elo(学習の材料の過去試合から毎晩計算)の差
+  restSensitivity: 0,        // F: 休養日数の差
+  euroLoadSensitivity: 0,    // F: 欧州カップ戦(4日以内)の疲れ
+  stakesSensitivity: 0,      // F: 終盤の優勝・下位争いに関わっているか
+  managerNewSensitivity: 0,  // F: 監督が代わった直後(就任から60日以内)か
+  xiRatingSensitivity: 0,    // E: 先発11人の評価点(朝は予想スタメン、直前は確定スタメン)
+  derbySumSensitivity: 0,    // F: ダービー・伝統の一戦(和の特徴量 = 総得点の見込みを動かす)
   // ---- 市場オッズ(2026年8月18日・v47「予測モデルの根本強化」) ----
   // ブックメーカーのオッズから計算した「市場が見るホーム優位度」。
   // ブックメーカーの的中率(実測53〜55%)は現状の自前モデルより高いため、
@@ -102,6 +111,7 @@ const FEATURE_SUM_WEIGHT_MAP = {
   concededSum: "concededSumSensitivity",
   fatigueSum: "fatigueSumSensitivity",
   xgSum: "xgSumSensitivity",
+  derbySum: "derbySumSensitivity", // v105 F: ダービー・伝統の一戦(1/0)
 };
 
 // 和の特徴量は「リーグ平均からのズレ」に直す。生の値のままだと
@@ -112,6 +122,7 @@ const SUM_CENTERS = {
   concededSum: 2.8,  // 同上(失点側)
   fatigueSum: 2.0,   // 直近7日の試合数の合計の目安
   xgSum: 0,          // xgNetは元々0中心
+  derbySum: 0,       // v105: 1/0 の印(中心 0)
 };
 
 const FEATURE_WEIGHT_MAP = {
@@ -129,7 +140,16 @@ const FEATURE_WEIGHT_MAP = {
   ratingLambdaDiff: "ratingSensitivity",
   clubEloDiff: "clubEloSensitivity", // v57: クラブElo(外部レーティング)の差
   squadRatingDiff: "squadRatingSensitivity", // v98: 主力選手の平均評価点(実測)の差
+  // ---- v105 ----
+  ownEloDiff: "ownEloSensitivity",         // G: 自前Elo の差
+  restDiff: "restSensitivity",             // F: 休養日数の差
+  euroLoadDiff: "euroLoadSensitivity",     // F: 欧州カップ戦の疲れ
+  stakesDiff: "stakesSensitivity",         // F: 終盤の優勝・下位争い
+  managerNewDiff: "managerNewSensitivity", // F: 監督が代わった直後
+  xiRatingDiff: "xiRatingSensitivity",     // E: 先発11人の評価点
 };
+// v105: 新しい特徴量(まだ重みの付いていないあいだは「データが足りなかった」「軽視した」の外れ理由に数えない。下の説明を参照)
+const V105_FEATURE_KEYS = Object.freeze(["ownEloDiff", "restDiff", "euroLoadDiff", "stakesDiff", "managerNewDiff", "xiRatingDiff"]);
 
 const FEATURE_LABELS_JA = {
   formDiff: "直近フォーム",
@@ -146,6 +166,12 @@ const FEATURE_LABELS_JA = {
   ratingLambdaDiff: "チームの地力(長期レーティング)",
   clubEloDiff: "クラブElo(独立の外部レーティング)",
   squadRatingDiff: "主力選手の評価点(今季の実測平均)", // v98
+  ownEloDiff: "地力(自前Elo)", // v105 G
+  restDiff: "休養日数", // v105 F(文のひな形が「◯◯の差」と足すので、名前に「差」を入れない)
+  euroLoadDiff: "欧州カップ戦の疲れ", // v105 F
+  stakesDiff: "終盤の優勝・下位争い", // v105 F
+  managerNewDiff: "監督交代の直後", // v105 F
+  xiRatingDiff: "先発11人の評価点", // v105 E
 };
 
 /**
@@ -205,15 +231,70 @@ function computeFeatureAvailability(homeCtx, awayCtx, h2h, market) {
     ratingLambdaDiff: both(h.ratingExpGoals, a.ratingExpGoals),
     clubEloDiff: both(h.clubElo, a.clubElo),
     squadRatingDiff: both(h.squadRating, a.squadRating), // v98
+    // v105
+    ownEloDiff: both(h.ownElo, a.ownElo),
+    restDiff: both(h.restDays, a.restDays),
+    euroLoadDiff: both(h.euroLoad, a.euroLoad),
+    stakesDiff: both(h.stakes, a.stakes),
+    managerNewDiff: both(h.managerNew, a.managerNew),
+    xiRatingDiff: both(h.xiRating, a.xiRating),
   };
 }
 
 // v98: 特徴量の可否(computeFeatureAvailability)から「使えなかった特徴量」の一覧を作る。
 //   予想レコードに missingFeatures として残し、外れ理由(data_missing)・翌日の優先取得・
 //   画面の「未取得: …」表示に使う。市場オッズ(marketEdge)は試合単位の外部データなので含める。
-function missingFeaturesOf(supplied) {
+// ---- v105.1: 「データが足りなかった」の数え方の直し ----
+//   これまで、外れた試合のほぼ全部に「予想時にデータが足りなかった」が付いていた(本番の実測: 12/14 は外れた34試合の34試合)。原因は2つ:
+//     ・クラブElo … 提供元(clubelo.com)が 2026-08-30 から止まっていて、全試合で「取れなかった」に数えていた。
+//                   止まっていなくても、提供元の表に載っていないクラブ(欧州以外など)は、取り直しても埋まらない。
+//     ・エースの得点力 … リーグの得点ランキング上位の一覧に、そのチームの選手が1人もいないだけ(取得の失敗ではない)でも数えていた。
+//   どちらも「翌日の収集で優先的に取りに行く」対象にならない(取りに行っても埋まらない)ので、「データ不足」から外す。
+//   予想カードの「未取得のため考慮していないデータ」(supplied から作る)は、これまでどおり正直に出す。
+const NOT_FETCHABLE_KEYS = Object.freeze(["clubEloDiff"]);
+// v105.1 より前の記録の「データ不足」で、これだけが理由なら集計に数えないもの(当時は上の2つを区別できなかった)
+const LEGACY_UNCOUNTED_MISSING_KEYS = Object.freeze(["clubEloDiff", "topScorerDiff"]);
+
+/**
+ * @param {object} supplied - computeFeatureAvailability の結果
+ * @param {string[]} [notApplicable] - この試合では「取得の失敗ではない」と分かっている特徴量(例: 得点ランキングに該当の選手がいない)
+ */
+function missingFeaturesOf(supplied, notApplicable) {
   if (!supplied || typeof supplied !== "object") return [];
-  return Object.keys(FEATURE_WEIGHT_MAP).filter((k) => supplied[k] === false);
+  const na = Array.isArray(notApplicable) ? notApplicable : [];
+  // v105: 新しい特徴量(自前Elo・試合の事情・スタメンの強さ)は、チームのデータを取り直しても埋まらない
+  //   (学習の材料に無いチーム・終盤でない試合・選手の記録の無いチームなど)。「未取得」「データが足りなかった」に数えない。
+  return Object.keys(FEATURE_WEIGHT_MAP).filter((k) => supplied[k] === false
+    && !V105_FEATURE_KEYS.includes(k) && !NOT_FETCHABLE_KEYS.includes(k) && !na.includes(k));
+}
+
+/**
+ * 記録の「取りに行けば埋まるはずだった、欠けていたデータ」(外れた理由の「データ不足」・翌日の優先取得・学習計画が使う)。
+ *   v105.1 以降の記録(notApplicable の欄がある)は、予想時に分けて記録してある。
+ *   それより前の記録は、得点ランキングの「該当なし」と「取得の失敗」を区別できないので、エースの得点力は数えない。
+ */
+function fetchableMissingOf(record, list) {
+  const src = Array.isArray(list) ? list : (record && Array.isArray(record.missingFeatures) ? record.missingFeatures : []);
+  const na = record && Array.isArray(record.notApplicable) ? record.notApplicable : null;
+  return src.filter((k) => FEATURE_LABELS_JA[k] && !NOT_FETCHABLE_KEYS.includes(k)
+    && (na ? !na.includes(k) : !LEGACY_UNCOUNTED_MISSING_KEYS.includes(k)));
+}
+
+/**
+ * 外れた理由を、集計(よく外す理由の順位)に数えるか。
+ *   v105.1 より前に付けた「データ不足」は、止まっている提供元(クラブElo)・得点ランキングに該当なし、だけが理由のものを含む → それは数えない。
+ */
+function isCountableFailureReason(reason) {
+  if (!reason) return false;
+  if (reason.id !== "data_missing") return true;
+  if (Number(reason.basis) >= 2) return true;
+  const mf = Array.isArray(reason.missingFeatures) ? reason.missingFeatures : null;
+  if (!mf) return true; // 内訳を持たない形は、そのまま数える(判断できないものを勝手に消さない)
+  return mf.some((k) => !LEGACY_UNCOUNTED_MISSING_KEYS.includes(k));
+}
+/** 外れた理由の一覧から、集計・表示に使うものだけを残す(一覧でなければ空) */
+function countableFailureReasons(list) {
+  return (Array.isArray(list) ? list : []).filter(isCountableFailureReason);
 }
 
 function computeMatchFeatures(homeCtx, awayCtx, h2h, market) {
@@ -272,6 +353,27 @@ function computeMatchFeatures(homeCtx, awayCtx, h2h, market) {
     squadRatingDiff: (Number.isFinite(h.squadRating) && Number.isFinite(a.squadRating))
       ? Math.max(-1.5, Math.min(1.5, h.squadRating - a.squadRating))
       : 0,
+    // ---- v105(2026年12月) ----
+    // ownEloDiff: 自前Elo(学習の材料の過去試合から計算)の差。clubEloDiff と同じく Elo 400 の差 = 1.0、±1.5 に収める。
+    ownEloDiff: (Number.isFinite(h.ownElo) && Number.isFinite(a.ownElo))
+      ? Math.max(-1.5, Math.min(1.5, (h.ownElo - a.ownElo) / 400))
+      : 0,
+    // restDiff: 休養日数の差(ホーム − アウェイ。7日 = 1.0、±1 に収める)。どちらかが分からなければ 0
+    restDiff: (Number.isFinite(h.restDays) && Number.isFinite(a.restDays))
+      ? Math.round(Math.max(-1, Math.min(1, (h.restDays - a.restDays) / 7)) * 1000) / 1000
+      : 0,
+    // euroLoadDiff: 4日以内に欧州カップ戦を戦ったか(1/0)の差(ホーム − アウェイ)。向きは学習で決まる
+    euroLoadDiff: diffOrZero(h.euroLoad, a.euroLoad),
+    // stakesDiff: 終盤に優勝・下位争いに関わっているか(1/0)の差。終盤でない試合・カップ戦は 0
+    stakesDiff: diffOrZero(h.stakes, a.stakes),
+    // managerNewDiff: 監督が代わって60日以内か(1/0)の差
+    managerNewDiff: diffOrZero(h.managerNew, a.managerNew),
+    // xiRatingDiff: 先発11人の平均評価点の差(朝は予想スタメン、直前は確定スタメン)。±1.5 に収める
+    xiRatingDiff: (Number.isFinite(h.xiRating) && Number.isFinite(a.xiRating))
+      ? Math.max(-1.5, Math.min(1.5, Math.round((h.xiRating - a.xiRating) * 1000) / 1000))
+      : 0,
+    // derbySum: ダービー・伝統の一戦(両チームの文脈に同じ印 1 が付いているときだけ 1)。和の特徴量 = 総得点の見込みを動かす
+    derbySum: (h.derby === 1 && a.derby === 1) ? 1 : 0,
     // ---- 和の特徴量(λの独立化。2026年8月) ----
     // 「どちらが強いか」ではなく「どれだけ点が入る試合か」を表す。
     // 片方でも欠けていれば0(=総得点を動かさない)。推測で埋めない。
@@ -921,6 +1023,8 @@ const LEARNABLE_KEYS = [
   "ratingSensitivity", "ratingSumSensitivity", // チームの地力(v50)
   "clubEloSensitivity", // クラブElo(v57)。特徴量が全件0のデータでは勾配0=動かない
   "squadRatingSensitivity", // 主力選手の評価点(v98)。特徴量が全件0のデータでは勾配0=動かない
+  // v105: 自前Elo・試合の事情・スタメンの強さ・ダービー(特徴量が全件0のデータでは勾配0=動かない)
+  "ownEloSensitivity", "restSensitivity", "euroLoadSensitivity", "stakesSensitivity", "managerNewSensitivity", "xiRatingSensitivity", "derbySumSensitivity",
   // λの独立化(和の重み)と Dixon-Coles の低スコア補正も学習対象にする
   "attackSumSensitivity", "concededSumSensitivity", "fatigueSumSensitivity", "xgSumSensitivity",
   "rho",
@@ -1050,6 +1154,14 @@ const WEIGHT_LABELS_JA = {
   ratingSumSensitivity: "地力ベースの総得点予想の重要度",
   clubEloSensitivity: "クラブElo(独立の外部レーティング)の重要度",
   marketBlend: "市場ブレンド比率(最終確率にオッズをどれだけ混ぜるか)",
+  // v105
+  ownEloSensitivity: "地力(自前Elo)の重要度",
+  restSensitivity: "休養日数の差の重要度",
+  euroLoadSensitivity: "欧州カップ戦の疲れの重要度",
+  stakesSensitivity: "終盤の優勝・下位争いの重要度",
+  managerNewSensitivity: "監督交代の直後の重要度",
+  xiRatingSensitivity: "先発11人の評価点の重要度",
+  derbySumSensitivity: "ダービー・伝統の一戦の総得点への影響",
 };
 const WEIGHT_CHANGE_THRESHOLD = 0.005; // これ未満の変化は「実質変化なし」として無視する
 
@@ -1088,6 +1200,7 @@ function describeWeightsHistoryEntry(entry) {
     : methodName === "apifb_blend" ? "2つ目の意見のブレンド(API-Football予想の配合)"
     : methodName === "challenger_promoted" ? "挑戦者モデルとの交代" // v103 D
     : methodName === "draw_by_league" ? "引き分けの調整(リーグ群別)" // v103 ★5
+    : methodName === "corpus_check_revert" ? "自社の記録で学んだ重みの取り消し(過去試合で悪化)" // v105
     : methodName.indexOf("ablation_") === 0 ? "有害と出た特徴量の見直し"
     : "基本モデル(v1・フォーム差のみ)";
   if (!entry.adopted) {
@@ -1119,7 +1232,10 @@ function describeWeightsHistoryEntry(entry) {
   const llOk = typeof entry.oldLogLoss === "number" && typeof entry.newLogLoss === "number";
   const accNoteJa = accUp ? `的中率は${entry.oldAccuracy}%→${entry.newAccuracy}%でした。` : "";
   let reason;
-  if (entry.gate === "cv" && llOk && methodName !== "challenger_promoted" && methodName !== "draw_by_league") {
+  if (methodName === "corpus_check_revert") {
+    // v105: 取り消しは「過去試合で悪化した」ことが理由。記録にある理由(note)をそのまま出す
+    reason = entry.note || `自社の記録で学んだ重みが、過去試合で悪化したため取り消しました(${methodLabelJa})。`;
+  } else if (entry.gate === "cv" && llOk && methodName !== "challenger_promoted" && methodName !== "draw_by_league") {
     reason = `検証${entry.sampleSize ?? "?"}件の交差検証で、確率の質を表す LogLoss(小さいほど良い)が${entry.oldLogLoss}→${entry.newLogLoss}に改善したため(${methodLabelJa})。${accNoteJa}`;
   } else if (entry.gate === "logloss" && llOk) {
     reason = `検証${entry.sampleSize ?? "?"}件で、確率の質を表す LogLoss(小さいほど良い)が${entry.oldLogLoss}→${entry.newLogLoss}に改善したため(${methodLabelJa})。${accNoteJa}`;
@@ -1195,6 +1311,19 @@ const FAILURE_REASON_LABELS_JA = {
   xgDiff_underweighted: "xG(期待得点)との差を見逃した",
   topScorerDiff_overweighted: "エースの得点力を重視しすぎた",
   topScorerDiff_underweighted: "エースの得点力を軽視した",
+  // v105(重みが付いたあとにだけ出る。下の classifyFailureReasons を参照)
+  ownEloDiff_overweighted: "地力(自前Elo)を重視しすぎた",
+  ownEloDiff_underweighted: "地力(自前Elo)を軽視した",
+  restDiff_overweighted: "休養日数の差を重視しすぎた",
+  restDiff_underweighted: "休養日数の差を軽視した",
+  euroLoadDiff_overweighted: "欧州カップ戦の疲れを重視しすぎた",
+  euroLoadDiff_underweighted: "欧州カップ戦の疲れを軽視した",
+  stakesDiff_overweighted: "終盤の優勝・下位争いを重視しすぎた",
+  stakesDiff_underweighted: "終盤の優勝・下位争いを軽視した",
+  managerNewDiff_overweighted: "監督交代の直後を重視しすぎた",
+  managerNewDiff_underweighted: "監督交代の直後を軽視した",
+  xiRatingDiff_overweighted: "先発11人の評価点を重視しすぎた",
+  xiRatingDiff_underweighted: "先発11人の評価点を軽視した",
   unmodeled_factors: "セットプレー・スタメン発表・審判の判定など、現在のモデルが数値化していない要因の影響",
 };
 
@@ -1238,6 +1367,9 @@ function classifyFailureReasons(record, weightsUsed) {
           detail: `${labelJa}の差(${fVal.toFixed(2)})を根拠に予想しましたが、実際の結果(${outcomeLabelJa(record.actualWinner)})はそれを裏付けませんでした。`,
         });
       }
+      // v105: 新しい特徴量は、関門で重みが付くまで(重みがちょうど 0 のあいだ)「軽視した」に数えない。
+      //   重み 0 は「まだ採用を確かめていない」という意味で、「学んだ結果、軽く見た」ではないため(よく外す理由が、新しい特徴量で埋まらないように)。
+      if (V105_FEATURE_KEYS.includes(fKey) && wVal === 0) continue;
       if (featureSign !== 0 && featureSign === actualSign && actualSign !== predictedSign && Math.abs(wVal) < 0.03) {
         reasons.push({
           id: `${fKey}_underweighted`,
@@ -1252,12 +1384,14 @@ function classifyFailureReasons(record, weightsUsed) {
   //   missingFeatures(v98以降のレコードに保存)に1つでも特徴量があれば、
   //   「データが足りなかった」を理由に加える。翌日の学習計画(learningAgenda)が
   //   この理由を集計し、欠けていたチームのデータ取得を優先する。
-  const missing = Array.isArray(record.missingFeatures) ? record.missingFeatures.filter((k) => FEATURE_LABELS_JA[k]) : [];
+  //   v105.1: 取りに行っても埋まらないもの(止まっている提供元のクラブElo・得点ランキングに該当の選手がいない)は数えない。
+  const missing = fetchableMissingOf(record);
   if (missing.length) {
     const labels = missing.map((k) => FEATURE_LABELS_JA[k]);
     reasons.push({
       id: "data_missing",
       labelJa: FAILURE_REASON_LABELS_JA.data_missing,
+      basis: 2, // v105.1 の数え方で付けた印(集計が、これより前の数え方のものと区別する)
       missingFeatures: missing.slice(),
       detail: `${labels.join("・")}のデータが予想時に取得できておらず、これらを考慮せずに予想していました(欠けていたデータは翌日の収集で優先的に取りに行きます)。`,
     });
@@ -1402,6 +1536,13 @@ const SUCCESS_REASON_LABELS_JA = {
   suspensionDiff_worked: "出場停止者の影響を正しく評価できた",
   xgDiff_worked: "xG(期待得点)の質を正しく評価できた",
   topScorerDiff_worked: "エースの得点力を正しく評価できた",
+  // v105
+  ownEloDiff_worked: "地力(自前Elo)の差を正しく評価できた",
+  restDiff_worked: "休養日数の差を正しく評価できた",
+  euroLoadDiff_worked: "欧州カップ戦の疲れを正しく評価できた",
+  stakesDiff_worked: "終盤の優勝・下位争いを正しく評価できた",
+  managerNewDiff_worked: "監督交代の直後の影響を正しく評価できた",
+  xiRatingDiff_worked: "先発11人の評価点の差を正しく評価できた",
   overall_judgement: "モデル全体の総合判断が当たった(単一の決定的な要因は特定できません)",
 };
 
@@ -1476,7 +1617,7 @@ function summarizeFailureReasons(records, limit) {
   const counts = new Map();
   for (const r of records || []) {
     if (!r || r.correct !== false || !Array.isArray(r.failureReasons)) continue;
-    for (const reason of r.failureReasons) {
+    for (const reason of countableFailureReasons(r.failureReasons)) { // v105.1: 古い数え方の「データ不足」(クラブElo・得点ランキングだけ)は数えない
       if (!reason || !reason.id) continue;
       const prev = counts.get(reason.id) || { id: reason.id, labelJa: reason.labelJa, count: 0 };
       prev.count += 1;
@@ -1877,6 +2018,8 @@ function applyMarketBlend(homeLambda, awayLambda, rho, marketImplied, w) {
 
 module.exports = {
   missingFeaturesOf, // v98
+  V105_FEATURE_KEYS, // v105
+  NOT_FETCHABLE_KEYS, LEGACY_UNCOUNTED_MISSING_KEYS, fetchableMissingOf, isCountableFailureReason, countableFailureReasons, // v105.1
   decideWeightGate, // v100: 重み採否の関門(純関数)
   // v103 ★5: リーグ群別の引き分けの調整を引く / 記録・交代のときに外す
   isValidDrawTable, drawTableOf, drawGroupOf, rhoFor, drawBandFor, effectiveWeightsFor, stripWeightsExtras,

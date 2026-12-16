@@ -35,7 +35,8 @@
  *   ・関門が閉じている間(いまの本番の実測ではこちら)は、従来どおり朝の予想のまま=1ビットも変わらない。
  */
 
-const { applyMarketBlend, applySecondOpinionBlend, computeMatchProbabilitiesRaw, mostLikelyScoreline } = require("./predictionModel");
+const { applyMarketBlend, applySecondOpinionBlend, computeMatchProbabilitiesRaw, mostLikelyScoreline, predictOutcomeV2 } = require("./predictionModel");
+const predictedLineup = require("./predictedLineup"); // v105 L/E: 確定スタメンと予想スタメンの照合・先発11人の評価点
 const { namesMatch } = require("./oddsApi");
 const { pairedStats } = require("./cvGate");
 const probCalibration = require("./probCalibration");
@@ -122,6 +123,11 @@ function extractLineups(resp, homeTeamId, awayTeamId, homeName, awayName) {
   const shape = (entry) => (entry ? {
     formation: entry.formation || null,
     startXI: (entry.startXI || []).map((p) => p && p.player && p.player.name).filter(Boolean),
+    // v105: 選手の番号(11人そろって番号が分かるときだけ。予想スタメンとの照合・先発11人の評価点に使う)
+    ids: (() => {
+      const ids = (entry.startXI || []).map((p) => (p && p.player ? Number(p.player.id) : NaN));
+      return ids.length === 11 && ids.every((v) => Number.isFinite(v)) && new Set(ids).size === 11 ? ids : null;
+    })(),
   } : null);
   const findSide = (teamId, teamName, fallbackIndex) => {
     let entry = null;
@@ -137,28 +143,62 @@ function extractLineups(resp, homeTeamId, awayTeamId, homeName, awayName) {
 }
 
 /**
+ * v105 L/E: 確定スタメンから、予想スタメンの当たり(11人中◯人)と、先発11人の評価点を出す(純関数)。
+ *   先発11人の評価点の重み(記録の weightsSnapshot.xiRatingSensitivity)が 0 でなく、両チームの評価点が出せたときだけ、
+ *   朝の特徴量の xiRatingDiff を確定スタメンの値に替えて期待得点を計算し直す(lambdas)。それ以外は lambdas:null(朝の期待得点のまま)。
+ * @param {object} record
+ * @param {{available:boolean, home:{ids}, away:{ids}}} lineups - extractLineups の戻り値
+ * @param {Map<number, number>|null} ratingById - 選手の番号 → 今季の平均評価点(選手索引)
+ */
+function preKickXiOf(record, lineups, ratingById) {
+  if (!record || !lineups || !lineups.available) return null;
+  const hIds = lineups.home && Array.isArray(lineups.home.ids) ? lineups.home.ids : null;
+  const aIds = lineups.away && Array.isArray(lineups.away.ids) ? lineups.away.ids : null;
+  if (!hIds && !aIds) return null;
+  const pl = record.predictedLineup || null;
+  const hits = {};
+  if (pl && pl.home && hIds) { const h = predictedLineup.lineupHits(pl.home.xi, hIds); if (h) hits.home = h; }
+  if (pl && pl.away && aIds) { const h = predictedLineup.lineupHits(pl.away.xi, aIds); if (h) hits.away = h; }
+  const ratings = {
+    home: (hIds && ratingById instanceof Map) ? predictedLineup.xiRatingOf(hIds, ratingById) : null,
+    away: (aIds && ratingById instanceof Map) ? predictedLineup.xiRatingOf(aIds, ratingById) : null,
+  };
+  let lambdas = null;
+  const ws = record.weightsSnapshot || {};
+  const wx = Number(ws.xiRatingSensitivity);
+  if (Number.isFinite(wx) && Math.abs(wx) > 1e-12 && Number.isFinite(ratings.home) && Number.isFinite(ratings.away) && record.features && typeof record.features === "object") {
+    const diff = Math.round(Math.max(-1.5, Math.min(1.5, ratings.home - ratings.away)) * 100) / 100;
+    const out = predictOutcomeV2({ ...record.features, xiRatingDiff: diff }, ws);
+    if (out && Number.isFinite(out.homeLambda) && Number.isFinite(out.awayLambda)) lambdas = { home: r4(out.homeLambda), away: r4(out.awayLambda), xiRatingDiff: diff };
+  }
+  return { hits: Object.keys(hits).length ? hits : null, ratings, lambdas };
+}
+
+/**
  * 直前情報レイヤーを組み立てる(純関数)。
  * 何も新しい材料が無ければ null(空のレイヤーは書かない)。
  * 朝の予想には一切触れない。
  */
-function buildPreKick({ record, lineups, freshImplied, oddsSource, nowMs }) {
+function buildPreKick({ record, lineups, freshImplied, oddsSource, nowMs, xi }) {
   const hasLineups = !!(lineups && lineups.available);
   const hasMarket = !!(freshImplied && Number.isFinite(freshImplied.homePct));
   if (!hasLineups && !hasMarket) return null;
+  // v105 E: 確定スタメンの評価点で計算し直した期待得点があれば、それで直前版を作る(無ければ朝の期待得点)
+  const lam = (xi && xi.lambdas) ? { home: xi.lambdas.home, away: xi.lambdas.away } : { home: record && record.homeLambda, away: record && record.awayLambda };
   const w = record && record.weightsSnapshot && Number.isFinite(record.weightsSnapshot.marketBlend)
     ? record.weightsSnapshot.marketBlend : 0;
   const rho = record && record.weightsSnapshot && Number.isFinite(record.weightsSnapshot.rho)
     ? record.weightsSnapshot.rho : 0;
   let blended = null;
-  if (hasMarket && w > 0 && Number.isFinite(record.homeLambda) && Number.isFinite(record.awayLambda)) {
-    const b = applyMarketBlend(record.homeLambda, record.awayLambda, rho, freshImplied, w);
+  if (hasMarket && w > 0 && Number.isFinite(lam.home) && Number.isFinite(lam.away)) {
+    const b = applyMarketBlend(lam.home, lam.away, rho, freshImplied, w);
     if (b && b.blendUsed) {
       let probs = b.probs, pick = b.predictedWinner;
       // v103: 朝の版が「2つ目の意見」も混ぜていた記録は、直前版も同じ比率で混ぜる(朝と同じ手順で比べる・差し替える)。
       //   混ぜていない記録(いまの本番は比率 0)では、ここを通らない = 従来と同じ値。
       const apifbW = record.apifbBlendUsed && Number.isFinite(record.apifbBlendUsed.w) ? record.apifbBlendUsed.w : 0;
       if (apifbW > 0 && record.apifbImplied) {
-        const b2 = applySecondOpinionBlend({ homeLambda: record.homeLambda, awayLambda: record.awayLambda, rho, marketImplied: freshImplied, marketW: w, apifbImplied: record.apifbImplied, w: apifbW });
+        const b2 = applySecondOpinionBlend({ homeLambda: lam.home, awayLambda: lam.away, rho, marketImplied: freshImplied, marketW: w, apifbImplied: record.apifbImplied, w: apifbW });
         if (b2 && b2.apifbBlendUsed && b2.probs) { probs = b2.probs; pick = b2.predictedWinner; }
       }
       // 「朝から変わったか」は、朝の版と比べる(すでに差し替えた記録では record.predictedWinner は直前版なので使わない)
@@ -186,6 +226,8 @@ function buildPreKick({ record, lineups, freshImplied, oddsSource, nowMs }) {
     marketImplied: hasMarket ? freshImplied : null,
     oddsSource: hasMarket ? (oddsSource || null) : null,
     blended, // 学習済みブレンドで再計算した直前版の判定(w=0の環境ではnull)
+    // v105 L/E: 予想スタメンの当たり(11人中◯人)・確定スタメンの先発11人の評価点・計算し直した期待得点(重みが 0 の間は null)
+    ...(xi ? { xi: { hits: xi.hits || null, ratings: xi.ratings || null, lambdas: xi.lambdas || null } } : {}),
     noteJa: hasLineups
       ? "スタメン確定後の市場オッズで再計算した参考判定です。公式の予想(対決・的中率の対象)は朝の予想のまま変わりません。"
       : "スタメンはまだ未発表です(直前の市場オッズのみ更新)。公式の予想は朝の予想のまま変わりません。",
@@ -298,10 +340,12 @@ function applyPromotion(record, ctx) {
   const aiPct = Number.isFinite(bl.aiPct) ? bl.aiPct : Math.round((1 - w) * 100);
   out.blendUsed = { w, marketPct, aiPct, noteJa: `この予想は市場${marketPct}%+AI${aiPct}%の合成で判定しています(比率は実測で学習)。` };
   // 予想スコアは、予想した勝敗と合うスコアの中の最頻値(朝の学習と同じ決め方)
-  out.predictedScoreline = mostLikelyScoreline(record.homeLambda, record.awayLambda, 6, undefined, out.predictedWinner);
+  // v105 E: 直前版の期待得点を確定スタメンで計算し直していれば、予想スコア・試合内容もその期待得点から作る
+  const pkLam = (pk.xi && pk.xi.lambdas && Number.isFinite(pk.xi.lambdas.home) && Number.isFinite(pk.xi.lambdas.away)) ? pk.xi.lambdas : { home: record.homeLambda, away: record.awayLambda };
+  out.predictedScoreline = mostLikelyScoreline(pkLam.home, pkLam.away, 6, undefined, out.predictedWinner);
   if (record.content) {
     try {
-      const rebuilt = matchContent.buildMatchContent({ homeLambda: record.homeLambda, awayLambda: record.awayLambda, finalProbs, rho, model: c.contentModel || null });
+      const rebuilt = matchContent.buildMatchContent({ homeLambda: pkLam.home, awayLambda: pkLam.away, finalProbs, rho, model: c.contentModel || null });
       if (rebuilt) out.content = rebuilt;
     } catch (e) { issues.push("content_rebuild_failed"); } // 作り直せなければ朝の見立てのまま
   }
@@ -393,7 +437,7 @@ function evaluatePromotionGate(records, opts) {
 
 module.exports = {
   WINDOW_MIN_MS, WINDOW_MAX_MS, MAX_TRIES, MAX_PER_TICK, SCORE_KEY,
-  findCandidates, extractLineups, buildPreKick, scoreResolvedPreKick,
+  findCandidates, extractLineups, buildPreKick, scoreResolvedPreKick, preKickXiOf, // v105
   // v103 ★6
   GATE_KEY, GATE_DEFAULTS, PROMOTED_NOTE_JA, PROMOTED_NOTE_ODDS_ONLY_JA, morningViewOf, blendedProbsOf, applyPromotion, evaluatePromotionGate,
 };

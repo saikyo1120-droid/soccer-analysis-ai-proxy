@@ -103,16 +103,26 @@ function buildTeamContext(src) {
     clubElo: Number.isFinite(s.clubElo) ? s.clubElo : null,
     // v98: 主力選手(出場時間上位)の今季平均評価点(選手索引の実測。無ければnull=特徴量0で影響なし)
     squadRating: Number.isFinite(s.squadRating) ? s.squadRating : null,
+    // ---- v105: 自前Elo・試合の事情・先発11人の評価点(呼び出し側が contextFeatures.liveMatchContext・予想スタメンで作って渡す) ----
+    //   学習の材料(過去試合)と同じ定義で作った値だけを通す。無ければ null(特徴量 0 = 予想に影響しない)。
+    ownElo: Number.isFinite(s.ownElo) ? s.ownElo : null,
+    restDays: Number.isFinite(s.restDays) ? s.restDays : null,
+    euroLoad: (s.euroLoad === 0 || s.euroLoad === 1) ? s.euroLoad : null,
+    stakes: (s.stakes === 0 || s.stakes === 1) ? s.stakes : null,
+    derby: (s.derby === 0 || s.derby === 1) ? s.derby : null,
+    managerNew: (s.managerNew === 0 || s.managerNew === 1) ? s.managerNew : null,
+    xiRating: Number.isFinite(s.xiRating) ? s.xiRating : null,
   };
 }
 
 /**
  * 1試合ぶんの特徴量を、両チームの素材から一気に組み立てる。
  * Learning Engine もオンデマンド分析も、必ずこの関数を通す。
- * @returns {{features, homeCtx, awayCtx, supplied}} supplied は
+ * @param {{notApplicable?:string[]}} [opts] - v105.1: 呼び出し側が「定義上この試合では使わない」と決めた特徴量(値が無いときだけ notApplicable に入る)
+ * @returns {{features, homeCtx, awayCtx, supplied, missingFeatures, notApplicable}} supplied は
  *   「4つの新特徴量に実際に値が入ったか」の検査結果(ご指示⑥の証明用)。
  */
-function buildMatchFeatures(homeSrc, awaySrc, h2h, market) {
+function buildMatchFeatures(homeSrc, awaySrc, h2h, market, opts) {
   const homeCtx = buildTeamContext({ ...homeSrc, side: "home" });
   const awayCtx = buildTeamContext({ ...awaySrc, side: "away" });
   // market(第4引数): 市場オッズの含意確率 {homePct, drawPct, awayPct}。
@@ -126,9 +136,21 @@ function buildMatchFeatures(homeSrc, awaySrc, h2h, market) {
   // 「順位データが取れず0を入れてしまっていた」といった**古い特徴量の
   // でっち上げを誰も検知できなかった**。10項目すべてを検査する。
   const supplied = computeFeatureAvailability(homeCtx, awayCtx, h2h, market);
-  // v98: 使えなかった特徴量の一覧(予想レコードへ保存 → 外れ理由・翌日の優先取得・画面の「未取得」表示)
-  const missingFeatures = missingFeaturesOf(supplied);
-  return { features, homeCtx, awayCtx, supplied, missingFeatures };
+  // v105.1: 「取得の失敗ではない」と分かっている特徴量(この試合では当てはまらないだけ)。
+  //   エースの得点力 … 両チームとも得点ランキングの取得には成功していて、上位の一覧にそのチームの選手がいないだけ。
+  const topScorerSettled = (src) => {
+    const t = src && src.topScorer;
+    return !!(t && !t.error && (t.player || t.notListed === true));
+  };
+  const notApplicable = [];
+  if (supplied.topScorerDiff === false && topScorerSettled(homeSrc) && topScorerSettled(awaySrc)) notApplicable.push("topScorerDiff");
+  //   呼び出し側が「この試合では、定義上この材料を使わない」と決めたもの(例: カップ戦で、国内リーグ戦が45日より前のチームの順位)
+  for (const k of (opts && Array.isArray(opts.notApplicable)) ? opts.notApplicable : []) {
+    if (supplied[k] === false && !notApplicable.includes(k)) notApplicable.push(k);
+  }
+  // v98: 使えなかった特徴量の一覧(予想レコードへ保存 → 外れ理由・翌日の優先取得)。v105.1: 取りに行っても埋まらないものは含めない
+  const missingFeatures = missingFeaturesOf(supplied, notApplicable);
+  return { features, homeCtx, awayCtx, supplied, missingFeatures, notApplicable };
 }
 
 module.exports = { buildTeamContext, buildMatchFeatures };

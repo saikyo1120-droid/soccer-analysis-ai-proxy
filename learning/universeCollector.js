@@ -38,11 +38,13 @@ const {
 } = require("./clubUniverse");
 const {
   computeGoalRateFeatures, computeFatigueFeature, computeHomeAwaySplit,
-  computeInjuryCountFeature, computeStandingsFeature, inferLeagueIdFromFixtures,
+  computeInjuryCountFeature, computeStandingsFeature,
   fetchTeamXgAverage,
 } = require("./features");
 const { computePlayerRealStats, filterMensStatEntries } = require("./playerFeatures");
 const { noteWarning } = require("./warnings"); // v92: 黙って続行した失敗の痕跡
+const seasonRule = require("./seasonRule"); // v105: シーズンの数え方(暦年のリーグの 1〜6月)
+const leagueRule = require("./leagueRule"); // v105.1: チームの所属リーグの決め方(国内リーグ)
 const { summarizeTransfers } = require("../rag/knowledgeSource");
 const playerSearch = require("../knowledge/playerSearch");
 
@@ -64,6 +66,17 @@ const BULK_CLUB_LIMIT = Number(process.env.UNIVERSE_BULK_CLUB_LIMIT) || 200; // 
 function seasonOf(runAt) {
   const m = runAt.getMonth() + 1;
   return m >= 7 ? runAt.getFullYear() : runAt.getFullYear() - 1;
+}
+
+/**
+ * v105: クラブのリーグの今のシーズン。決まり(base)より新しい側にだけ動く。
+ *   表(leagueSeasonOf)が無い・リーグが分からないクラブは base のまま(秋に始まるリーグの答えはこれまでと同じ)
+ */
+function clubSeasonOf(base, leagueSeasonOf, club) {
+  const lid = Number(club && club.leagueId);
+  if (typeof leagueSeasonOf !== "function" || !Number.isFinite(lid) || lid <= 0) return base;
+  const s = Number(leagueSeasonOf(lid));
+  return Number.isFinite(s) && s > base ? s : base;
 }
 
 // 索引の2行が「実質的に同じ」か。updatedAt など毎日必ず変わる列は無視する。
@@ -102,6 +115,7 @@ async function collectUniverse(deps, runAt, dateKey) {
     thoughtTimeline, computeFormScore, recordLearned,
   } = deps;
   const season = seasonOf(runAt);
+  const leagueSeasonOf = typeof deps.leagueSeasonOf === "function" ? deps.leagueSeasonOf : null; // v105
   // v102: 長い繰り返しの途中でも、進捗の時刻を更新する(毎日の学習から渡されたときだけ。間引きは渡す側が行う=1分に1回まで)。
   //   進捗の更新に失敗しても収集は止めない(渡す側が失敗を記録に残す)。
   const beat = async (detail) => { if (typeof deps.heartbeat === "function") await deps.heartbeat(detail); };
@@ -206,6 +220,42 @@ async function collectUniverse(deps, runAt, dateKey) {
   }
   // 同一実行内での/fixtures二度取り防止(コア更新で取得した直近試合をxGステージが再利用)
   const fixturesCache = new Map(); // teamId -> fixtures[]
+  // ---- v106: クラブの「いまのリーグ」と「いまのシーズン」(選手の成績をどのシーズンで引くか) ----
+  //   固定名簿のクラブの多くは leagueId を持たない(J1 の20クラブなど。直近の試合から決める)。v105 の clubSeasonOf は
+  //   leagueId が無いクラブを決まり(7月で切り替え)のままにしていたため、J1 のクラブの選手の成績を、番号 2026
+  //   (= 2〜6月の特別大会)で引き続けていた(本番の実測 2026-12-16: レオ・セアラ 20試合10得点 = 特別大会の数字。今季は13得点)。
+  //   ① コア更新が直近の試合から決めたリーグと、その試合が言っているシーズン(同じ実行の中)
+  //   ② それが無い回(同じ日の2回めなど)は、調査ファイルの順位の欄に残っているリーグ + リーグごとの今のシーズンの表
+  //   ③ どちらも無ければ、これまでどおり(クラブの leagueId と表。無ければ決まり)
+  const clubNowMemo = new Map(); // nameEn -> { leagueId, season }
+  const leagueSeasonSeen = new Map(); // leagueId -> その実行で、そのリーグのクラブの試合が言っていたいちばん新しいシーズン(順位表を引く年に使う)
+  const noteClubNow = (club, leagueId, fixtures) => {
+    if (!club || !club.nameEn) return;
+    const lid = Number(leagueId);
+    const okLid = Number.isFinite(lid) && lid > 0 ? lid : null;
+    const table = clubSeasonOf(season, leagueSeasonOf, { leagueId: okLid });
+    const sn = okLid ? seasonRule.laterSeason(table, seasonRule.seasonFromFixtures(fixtures, okLid), runAt) : table;
+    clubNowMemo.set(club.nameEn, { leagueId: okLid, season: sn });
+    if (okLid && sn > (leagueSeasonSeen.get(okLid) || 0)) leagueSeasonSeen.set(okLid, sn);
+  };
+  async function seasonForClub(club) {
+    if (!club || !club.nameEn) return clubSeasonOf(season, leagueSeasonOf, club);
+    const hit = clubNowMemo.get(club.nameEn);
+    if (hit) return hit.season;
+    let lid = Number(club.leagueId);
+    if (!(Number.isFinite(lid) && lid > 0)) {
+      lid = NaN;
+      try {
+        const memo = teamResolveMemo.get(club.nameEn);
+        const dossier = (memo && memo.dossier) || await clubDossier.getDossier(club.nameEn);
+        const st = dossier && dossier.sections && dossier.sections.standings;
+        if (st && Number.isFinite(Number(st.leagueId)) && Number(st.leagueId) > 0) lid = Number(st.leagueId);
+      } catch (e) { noteWarning(stats, `club_season_dossier_failed:${club.nameEn}`, e); }
+    }
+    const out = { leagueId: Number.isFinite(lid) ? lid : null, season: clubSeasonOf(season, leagueSeasonOf, { leagueId: Number.isFinite(lid) ? lid : null }) };
+    clubNowMemo.set(club.nameEn, out);
+    return out.season;
+  }
 
   // ---- 2026年8月・選手スカウティング刷新のための「ただ乗り」収集 ----
   //  以下の2つは、**既に毎日取得しているレスポンスの中に入っているのに
@@ -393,12 +443,16 @@ async function collectUniverse(deps, runAt, dateKey) {
     const list = dossier && dossier.identity && Array.isArray(dossier.identity.rejected) ? dossier.identity.rejected : [];
     return list.map((x) => Number(x && x.teamId)).filter(Number.isFinite);
   }
-  const standingsMemo = new Map(); // leagueId -> /standings の応答(②と共有=同じリーグを二度取らない)
+  const standingsMemo = new Map(); // "リーグ:シーズン" -> /standings の応答(②と共有=同じリーグ・同じシーズンを二度取らない)
   async function getStandingsCached(leagueId) {
     const key = Number(leagueId);
-    if (standingsMemo.has(key)) return standingsMemo.get(key);
-    const data = await callApiFootball("/standings", { league: leagueId, season });
-    standingsMemo.set(key, data);
+    // v106: そのリーグのクラブの実際の試合が言っているシーズンが新しければ、そちら(表がまだ追いついていない日も、今季の順位表を引く)。
+    //   控えの鍵にシーズンも入れる(本人確認の段が、試合を見る前に古いシーズンで引いた表を、あとの段が「今季の表」として使い回さない)
+    const stSeason = Math.max(clubSeasonOf(season, leagueSeasonOf, { leagueId: key }), leagueSeasonSeen.get(key) || 0);
+    const memoKey = `${key}:${stSeason}`;
+    if (standingsMemo.has(memoKey)) return standingsMemo.get(memoKey);
+    const data = await callApiFootball("/standings", { league: leagueId, season: stSeason });
+    standingsMemo.set(memoKey, data);
     return data;
   }
   const identityReset = new Set();   // 今日、照合先を差し替えた/取り消したクラブ(nameEn)。索引の旧行を持ち越さない
@@ -657,11 +711,13 @@ async function collectUniverse(deps, runAt, dateKey) {
         }, identityVerified ? { ...meta, identityVerified } : meta);
         await noteChanges(club, r.changesJa, "recentFormTrend", { formDelta: form.delta });
         // リーグID(静的に持っていなければ直近試合から逆算)
-        const leagueId = club.leagueId || inferLeagueIdFromFixtures(fixtures);
+        // v105.1: チームの国内リーグ(直近がカップ戦・欧州の大会でも、国内リーグの順位表・得点ランキングを集める)
+        const leagueId = club.leagueId || leagueRule.teamLeagueIdOf(fixtures);
         if (leagueId) {
           if (!leagueTeams.has(leagueId)) leagueTeams.set(leagueId, []);
           leagueTeams.get(leagueId).push({ club, teamId });
         }
+        noteClubNow(club, leagueId, fixtures); // v106: 選手の成績を引くシーズン(このクラブのリーグの、実際の試合が言っている番号)
       } catch (e) {
         if (!(e && e.identityAbort)) stats.errors.push(`universe_form_failed:${club.nameEn}:${e.code || e.message}`);
       }
@@ -669,7 +725,10 @@ async function collectUniverse(deps, runAt, dateKey) {
 
       // --- 怪我・出場停止 ---
       try {
-        const inj = await callApiFootball("/injuries", { team: teamId, season });
+        // v105: クラブのリーグの今のシーズン(直近の試合が言っているシーズンが新しければ、そちら)
+        const injLeagueId = club.leagueId || leagueRule.teamLeagueIdOf(fixtures);
+        const injSeason = seasonRule.laterSeason(clubSeasonOf(season, leagueSeasonOf, { leagueId: injLeagueId }), seasonRule.seasonFromFixtures(fixtures, injLeagueId), runAt);
+        const inj = await callApiFootball("/injuries", { team: teamId, season: injSeason });
         const injuryInfo = computeInjuryCountFeature(inj.response);
         // 追加コスト0: 同じレスポンスから選手IDを拾い、検索の「怪我の有無」に使う
         injuryCheckedClubs.add(club.nameEn);
@@ -890,13 +949,14 @@ async function collectUniverse(deps, runAt, dateKey) {
     try {
       const { teamId } = await resolveTeam(club);
       if (!teamId) continue;
+      const bulkSeason = await seasonForClub(club); // v106: クラブのリーグの、実際の試合が言っているシーズン
       let page = 1;
       let totalPages = 1;
       let fetchedForClub = 0;
       let stoppedReason = null;
       while (page <= Math.min(totalPages, BULK_PAGE_LIMIT)) {
         if (!canSpend(1)) { stoppedReason = "budget"; break; }
-        const data = await callApiFootball("/players", { team: teamId, season, page });
+        const data = await callApiFootball("/players", { team: teamId, season: bulkSeason, page });
         stats.bulkRequests++;
         const paging = data && data.paging;
         const t = paging && Number(paging.total);
@@ -949,7 +1009,7 @@ async function collectUniverse(deps, runAt, dateKey) {
               duelWinRatePct: real.duelWinRatePct ?? null,
               yellowCards: (best.cards && best.cards.yellow) ?? null,
               redCards: (best.cards && best.cards.red) ?? null,
-              season,
+              season: bulkSeason,
             } : null,
           });
           fetchedForClub++;
@@ -1209,7 +1269,8 @@ async function collectUniverse(deps, runAt, dateKey) {
       if (done >= cap) break;
       if (!canSpend(1)) { skip("playerStats", `予算残量が安全ラインを下回ったため、選手の詳細成績の更新を${done}人で打ち切りました(残り${withAge.length - done}人は明日以降)。`); break; }
       try {
-        const data = await callApiFootball("/players", { id: c.playerId, season });
+        const rotaSeason = await seasonForClub(c.club); // v106: クラブのリーグの、実際の試合が言っているシーズン
+        const data = await callApiFootball("/players", { id: c.playerId, season: rotaSeason });
         const entry = (data.response || [])[0];
         if (!entry || !entry.statistics || !entry.statistics.length) {
           // 統計が無い選手(第3GK等)も輪番を前進させる(毎日同じ選手で空振りしないため)。
@@ -1253,7 +1314,7 @@ async function collectUniverse(deps, runAt, dateKey) {
             duelWinRatePct: real.duelWinRatePct ?? null,
             yellowCards: (best.cards && best.cards.yellow) ?? null,
             redCards: (best.cards && best.cards.red) ?? null,
-            season,
+            season: rotaSeason,
           },
           statsUpdatedAt: runAt.toISOString(),
         };
@@ -1831,6 +1892,14 @@ async function collectClubPlayersBatch(deps, opts) {
   }
   const canSpend = (n) => (apiBudget ? apiBudget.remainingForJob() >= BUDGET_FLOOR + n : true);
 
+  // ---- v105: クラブのリーグの今のシーズン(④-b が作った表)。読めなければ決まり(7月で切り替え)のまま ----
+  let seasonNowSaved = null;
+  if (typeof upstashGetJSON === "function") {
+    try { seasonNowSaved = await upstashGetJSON(seasonRule.SEASON_NOW_KEY); }
+    catch (e) { noteWarning(stats, "season_now_read_failed", e); }
+  }
+  const leagueSeasonOfB = seasonNowSaved ? seasonRule.makeLeagueSeasonOf(seasonNowSaved, runAt) : null;
+
   // ---- どこまで進んだか(次回は続きから) ----
   const cursorRec = (upstashGetJSON ? await upstashGetJSON(COLLECT_CURSOR_KEY).catch(() => null) : null) || {};
   const start = Number.isFinite(Number(cursorRec.next)) ? Number(cursorRec.next) % CLUB_UNIVERSE.length : 0;
@@ -1906,10 +1975,14 @@ async function collectClubPlayersBatch(deps, opts) {
       if (!teamId) { stats.unresolvedClubs.push(club.nameEn); continue; }
     }
     try {
+      // v106: leagueId を持たないクラブ(J1 など)は、調査ファイルの順位の欄に残っているリーグで、今のシーズンを決める
+      const stB = dossier && dossier.sections && dossier.sections.standings;
+      const lidB = club.leagueId || ((stB && Number.isFinite(Number(stB.leagueId)) && Number(stB.leagueId) > 0) ? Number(stB.leagueId) : null);
+      const seasonB = clubSeasonOf(season, leagueSeasonOfB, { leagueId: lidB });
       let page = 1, totalPages = 1, got = 0;
       while (page <= Math.min(totalPages, pageLimit)) {
         if (!canSpend(1)) { stats.notesJa.push(`予算不足のため ${club.nameJa} を${page - 1}ページで打ち切りました。`); break; }
-        const data = await callApiFootball("/players", { team: teamId, season, page });
+        const data = await callApiFootball("/players", { team: teamId, season: seasonB, page });
         stats.apiRequests++;
         const t = data && data.paging && Number(data.paging.total);
         if (Number.isFinite(t) && t > 0) totalPages = t;
@@ -1954,7 +2027,7 @@ async function collectClubPlayersBatch(deps, opts) {
               duelWinRatePct: real.duelWinRatePct ?? null,
               yellowCards: (best.cards && best.cards.yellow) ?? null,
               redCards: (best.cards && best.cards.red) ?? null,
-              season,
+              season: seasonB,
             } : null,
           });
           got++;
@@ -2059,4 +2132,5 @@ async function collectClubPlayersBatch(deps, opts) {
 }
 
 module.exports.collectClubPlayersBatch = collectClubPlayersBatch;
+module.exports.clubSeasonOf = clubSeasonOf; // v105: テスト用(クラブのリーグの今のシーズン)
 module.exports.COLLECT_CURSOR_KEY = COLLECT_CURSOR_KEY;

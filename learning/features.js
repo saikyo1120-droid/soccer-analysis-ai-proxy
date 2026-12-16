@@ -258,6 +258,25 @@ function computeCoachCareer(coachsResponse, teamId) {
   };
 }
 
+/**
+ * v105 F: いまの監督が、そのクラブに就任した日(/coachs の応答から)。
+ *   そのクラブの在籍(career)で終わりの無い(end が null の)ものを探し、いちばん新しい始まりを返す。見つからなければ null。
+ *   (computeCoachCareer は「そのクラブにいたことのある監督」を1人選ぶので、前の監督を選ぶことがある。就任日にはこちらを使う)
+ * @returns {{name:string|null, start:string}|null}
+ */
+function currentCoachStartOf(coachsResponse, teamId) {
+  let best = null;
+  for (const c of coachsResponse || []) {
+    for (const e of (c && Array.isArray(c.career) ? c.career : [])) {
+      if (!e || !e.team || Number(e.team.id) !== Number(teamId) || e.end !== null || typeof e.start !== "string") continue;
+      const t = Date.parse(e.start);
+      if (!Number.isFinite(t)) continue;
+      if (!best || t > best.t) best = { t, name: (c && c.name) || null, start: e.start.slice(0, 10) };
+    }
+  }
+  return best ? { name: best.name, start: best.start } : null;
+}
+
 async function fetchCoachCareer(teamId, callApiFootball) {
   try {
     const data = await callApiFootball("/coachs", { team: teamId });
@@ -284,6 +303,9 @@ async function fetchHeadToHeadFeature(homeTeamId, awayTeamId, callApiFootball) {
 // fixturesリスト(last:10取得済みのもの)から、最も新しい試合のleague.idを
 // 拾う(standings取得に必要。REGISTERED_TEAMSにリーグIDを持たせる二重管理を
 // 避けるため、既に取得済みのfixturesデータから逆算する設計)。
+// v105.1: これは「一覧の先頭の1試合の大会」を返すだけの、これまでの決め方。直近がカップ戦・欧州の大会だったチームでは
+//   国内リーグにならない(順位・得点ランキングを別の大会で引いてしまう)ため、本番のつなぎ込みはすべて
+//   learning/leagueRule.js(teamLeagueOf・leaguesForMatch)へ移した。ここは、古いテストとの互換のために残している。
 function inferLeagueIdFromFixtures(fixtures) {
   const withLeague = (fixtures || []).find((f) => f && f.league && f.league.id);
   return withLeague ? withLeague.league.id : null;
@@ -405,13 +427,15 @@ async function fetchTeamTopScorer(leagueId, season, teamId, callApiFootball) {
     const player = pickTeamTopScorer(data.response, teamId);
     // そのチームの選手がリーグ得点ランキング上位(トップ20程度)に一人もいない
     // ことは普通にあり得る(それ自体は正直な「該当なし」)。
-    return { player: player || null };
+    // v105.1: 「該当なし」(notListed)と「取得の失敗」(error)を分けて返す(該当なしを「データ不足」に数えないため)
+    return { player: player || null, notListed: !player };
   } catch (e) {
     return { player: null, error: e.message };
   }
 }
 
 module.exports = {
+  currentCoachStartOf, // v105 F
   computeXgFromFixtureStats,
   fetchTeamXgAverage,
   computeGoalRateFeatures,

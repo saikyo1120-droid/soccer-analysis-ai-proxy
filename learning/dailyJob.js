@@ -122,15 +122,16 @@ const { buildDailySnapshot, saveDailyMetrics, compareSnapshots, METRICS_KEY_PREF
 const {
   computeGoalRateFeatures, computeFatigueFeature,
   fetchInjuryCountFeature, fetchStandingsFeature, fetchHeadToHeadFeature,
-  inferLeagueIdFromFixtures, computeHomeAwaySplit, fetchCoachCareer,
+  computeHomeAwaySplit, fetchCoachCareer,
   fetchTeamXgAverage, fetchTeamTopScorer,
+  currentCoachStartOf, // v105 F: 監督の就任日
 } = require("./features");
 const {
   EXTENDED_DEFAULT_WEIGHTS, computeMatchFeatures, predictOutcomeV2, isSaneWeights,
   applyMarketBlend, fitMarketBlend,
   fitSecondOpinionBlend, applySecondOpinionBlend, // v79(案6): 2つ目の意見の学習ブレンド
   computeFactorImportance, backtestAccuracyV2, fitWeightsGradientDescent,
-  buildLearningSummary, classifyFailureReasons, summarizeFailureReasons,
+  buildLearningSummary, classifyFailureReasons, summarizeFailureReasons, fetchableMissingOf,
   classifySuccessReasons, summarizeSuccessReasons, classifyContextualFailureReasons,
   computeFeatureEffectiveness, buildAblationCandidates, mostLikelyScoreline,
   classifyFixtureOfficial,
@@ -197,6 +198,16 @@ const xgCollectMod = require("./xgCollect");
 const lineupWatchMod = require("./lineupWatch");
 // v103 D: 挑戦者モデル(関門なしで学ぶ裏のモデルを、同じ試合で採点して比べる)
 const challengerMod = require("./challenger");
+const headlineStats = require("./headlineStats"); // v103.1: 見出しの的中率(直近30日・直近1週間・引き分けの割合)
+const ownEloMod = require("./ownElo"); // v105 G: 自前Elo(④-b が保存した表を読んで予想に使う)
+const contextFeatures = require("./contextFeatures"); // v105 F: 試合の事情(学習の材料と同じ定義・同じ関数)
+const predictedLineupMod = require("./predictedLineup"); // v105 L/E: 予想スタメン・先発11人の評価点
+const seasonRule = require("./seasonRule"); // v105: シーズンの数え方(暦年のリーグの 1〜6月に、終わった前のシーズンを取りに行かない)
+const leagueRule = require("./leagueRule"); // v105.1: チームの所属リーグの決め方(学習の材料と同じ定義 = 国内リーグの順位表)
+const diagnosisTable = require("./diagnosis"); // v105.1: 的中率の切り分け表
+const sanityChecks = require("./sanityChecks"); // v106: 毎日の自己点検(学習の材料の鮮度)
+const scorerModel = require("./scorerModel"); // v105 N: 得点者の予想・先制点・前半/後半
+const v105Checks = require("./v105Checks"); // v105 L/N: 予想スタメン・得点者の答え合わせの集計(直近30日)
 const { BACKFILL_META_KEY, activateFromMeta, activeLeagueIds } = require("./historicalBackfill"); // v102 ★2: 学習に実際に使っているリーグ
 // ① 学習によって「予測がどう変わったか」の記録
 const { computePredictionShift } = require("./predictionShift");
@@ -712,6 +723,20 @@ function mergeGrowthLogs(previous, current) {
     // v103: 挑戦者・直前版の関門は「その日、実際に判定できた回」の値を残す(後の実行が読めなかった回でも前の実測を消さない)
     challenger: mergeChallengerToday(previous.challenger, current.challenger),
     preKickPromotion: mergePreKickPromotion(previous.preKickPromotion, current.preKickPromotion),
+    // v103.1: 見出しの集計は「保存できた回」の要約を残す(あとの実行が読めなかった回でも、前の回の実測を消さない)
+    headline: (current.headline && current.headline.saved) ? current.headline : (previous.headline || current.headline || null),
+    // v105.1: 切り分け表は「作れた回」の表を残す。順位を引くリーグの決め方の内訳(今日の新しい予想)は、実行ごとに別の試合なので合算する
+    diagnosis: current.diagnosis || previous.diagnosis || null,
+    // v106: 学習の材料の鮮度は、点検できた回のものを残す
+    corpusFreshness: (current.corpusFreshness && current.corpusFreshness.checked) ? current.corpusFreshness : (previous.corpusFreshness || current.corpusFreshness || null),
+    leagueRule: (() => {
+      const p = previous.leagueRule, c = current.leagueRule;
+      if (!p) return c || null;
+      if (!c) return p;
+      const out = { v: c.v ?? p.v ?? null };
+      for (const k of ["predictions", "matchLeague", "ownLeague", "unknownHome", "unknownAway", "differsFromLegacy"]) out[k] = (p[k] || 0) + (c[k] || 0);
+      return out;
+    })(),
     // AI知能計測ラウンド(ご指示①〜⑨): 知能レポート(自己評価・成長率など)も
     // 「その日最後に計算できた値」を残す(後の実行がまだ計算していなくても
     // 前の実行の実測を消さない)。
@@ -1165,6 +1190,13 @@ async function runDailyLearning(deps) {
     try { activateFromMeta(await upstashGetJSON(BACKFILL_META_KEY)); }
     catch (e) { warn("backfill_meta_read_failed", e); }
   }
+  // ---- v105: リーグごとの今のシーズン(④-b が学習の材料から作った表)。無い・読めない日は決まり(7月で切り替え)のまま ----
+  let seasonNowSaved = null;
+  if (upstashEnabled) {
+    try { seasonNowSaved = await upstashGetJSON(seasonRule.SEASON_NOW_KEY); }
+    catch (e) { warn("season_now_read_failed", e); }
+  }
+  const leagueSeasonOf = seasonRule.makeLeagueSeasonOf(seasonNowSaved, runAt);
 
   // ---- ① 登録クラブの実結果から「事実」を抽出(Layer1)+ v2特徴量の下地を計算 ----
   await stage("① 登録クラブの実結果から事実を抽出");
@@ -1437,7 +1469,7 @@ async function runDailyLearning(deps) {
   // server/learning/leagueKnowledge.jsのコメント参照)。
   let leagueResult = { leaguesProcessed: 0, mandatoryLeaguesProcessed: 0, extendedLeaguesProcessed: 0, leagueFactsSavedToday: 0, leagueFactsDuplicateToday: 0, leagueFactsToday: [], errors: [] };
   try {
-    leagueResult = await collectLeagueKnowledge({ callApiFootball, knowledgeStore, upstashEnabled, upstashGetJSON, upstashSetJSON }, runAt, dateKey);
+    leagueResult = await collectLeagueKnowledge({ callApiFootball, knowledgeStore, upstashEnabled, upstashGetJSON, upstashSetJSON, leagueSeasonOf }, runAt, dateKey);
     if (leagueResult.errors && leagueResult.errors.length) errors.push(...leagueResult.errors);
   } catch (e) {
     errors.push(`league_knowledge_failed:${e.message}`);
@@ -1460,6 +1492,7 @@ async function runDailyLearning(deps) {
       apiBudget,
       playerUpdateCap: Number(process.env.PLAYER_UPDATE_CAP) || PLAYER_UPDATE_CAP_DEFAULT,
       searchLeagues: (process.env.SEARCH_LEAGUES || "").split(",").map((s) => parseInt(s.trim(), 10)).filter(Boolean),
+      leagueSeasonOf, // v105: 暦年のリーグの選手は、そのリーグの今のシーズンで引き直す
     }, runAt, dateKey);
     if (playerResult.errors && playerResult.errors.length) errors.push(...playerResult.errors);
   } catch (e) {
@@ -1482,6 +1515,100 @@ async function runDailyLearning(deps) {
   const lineupWatchScored = { n: 0, morningSum: 0, preKickSum: 0 }; // v57: 朝版vs直前版
   // v103 D: 挑戦者モデルの今日の実測(採点した件数・予想に同居させた件数・王者の計算の確かめ)
   let challengerScoredToday = 0, challengerStampedToday = 0, challengerPipelineChecked = 0, challengerPipelineMismatch = 0;
+  // ---- v105 L: チームの直近の先発(learn:xi:<チーム>。新しい順に最大3試合) ----
+  //   答え合わせ(②)の応答に入っている実際の先発で毎日増える。予想(③)の前に、チームの直近の終わった試合の先発が
+  //   無ければ、その試合を1回だけ取り寄せる(大きい応答なので、実行中の記憶には入れない)。
+  const xiListCache = new Map(); // teamId → 一覧(1回の実行の中では読み直さない)
+  const xiStats = { fromResolve: 0, fetched: 0, fetchFailed: 0, saved: 0, saveFailed: 0, readFailed: 0 };
+  async function readTeamLineups(teamId) {
+    if (xiListCache.has(teamId)) return xiListCache.get(teamId);
+    let list = [];
+    if (upstashEnabled && Number.isFinite(teamId)) {
+      try {
+        const raw = await upstashCmd(["GET", predictedLineupMod.XI_KEY_PREFIX + teamId]);
+        list = raw ? (typeof raw === "object" ? raw : JSON.parse(raw)) : [];
+      } catch (e) { xiStats.readFailed++; warn(`xi_read_failed:${teamId}`, e); list = []; }
+    }
+    if (!Array.isArray(list)) list = [];
+    xiListCache.set(teamId, list);
+    return list;
+  }
+  async function saveTeamLineup(teamId, entry) {
+    if (!entry || !Number.isFinite(teamId)) return;
+    const merged = predictedLineupMod.mergeTeamLineups(await readTeamLineups(teamId), entry);
+    xiListCache.set(teamId, merged);
+    if (!upstashEnabled) return;
+    try {
+      await upstashCmd(["SET", predictedLineupMod.XI_KEY_PREFIX + teamId, JSON.stringify(merged), "EX", String(predictedLineupMod.XI_TTL_SECONDS)]);
+      xiStats.saved++;
+    } catch (e) { xiStats.saveFailed++; warn(`xi_save_failed:${teamId}`, e); }
+  }
+  async function saveLineupsOfFixture(fxObj) {
+    const compact = predictedLineupMod.compactLineupsOf(fxObj);
+    if (!compact) return null;
+    for (const t of compact.teams) await saveTeamLineup(t.teamId, predictedLineupMod.teamEntryOf(compact, t.teamId));
+    return compact;
+  }
+  async function ensureLatestLineup(teamId, formFixtures) {
+    const list = await readTeamLineups(teamId);
+    const finished = (formFixtures || [])
+      .filter((f) => f && f.fixture && f.fixture.status && contextFeatures.FINISHED_STATUSES.includes(f.fixture.status.short) && Number.isFinite(Date.parse(f.fixture.date)))
+      .sort((a, b) => Date.parse(b.fixture.date) - Date.parse(a.fixture.date));
+    const latest = finished[0];
+    if (!latest || list.some((e) => e && e.f === Number(latest.fixture.id))) return list;
+    if (apiBudget && !apiBudget.canAfford(1)) return list;
+    try {
+      const data = await rawCallApiFootball("/fixtures", { id: latest.fixture.id });
+      xiStats.fetched++;
+      await saveLineupsOfFixture(data && data.response && data.response[0]);
+    } catch (e) { xiStats.fetchFailed++; warn(`xi_fetch_failed:${teamId}:${latest.fixture.id}`, e); }
+    return readTeamLineups(teamId);
+  }
+  // v105 N: 役割ごとの90分あたりの得点(選手索引の全チームの実測)。1回の実行で1回だけ計算する
+  let posRatesOnce; // undefined = まだ
+  async function positionRatesOnce() {
+    if (posRatesOnce !== undefined) return posRatesOnce;
+    posRatesOnce = null;
+    try {
+      const all = typeof deps.allIndexPlayers === "function" ? await deps.allIndexPlayers() : null;
+      if (Array.isArray(all) && all.length) posRatesOnce = scorerModel.positionRates(all);
+    } catch (e) { warn("v105_position_rates_failed", e); posRatesOnce = null; }
+    return posRatesOnce;
+  }
+  // ---- v105 F「監督交代の直後」: いまの監督の就任日(learn:coachstart:<チーム>・3日間使い回す) ----
+  const MANAGER_NEW_DAYS = 60;
+  const coachStartCache = new Map();
+  const managerStats = { known: 0, unknown: 0, fetched: 0, fetchFailed: 0 };
+  async function managerNewOf(teamId, kickoffMs) {
+    if (!Number.isFinite(teamId) || !Number.isFinite(kickoffMs)) return null;
+    let info = coachStartCache.get(teamId);
+    if (info === undefined) {
+      info = null;
+      const key = `learn:coachstart:${teamId}`;
+      let cached = null;
+      if (upstashEnabled) {
+        try { const raw = await upstashCmd(["GET", key]); cached = raw ? (typeof raw === "object" ? raw : JSON.parse(raw)) : null; }
+        catch (e) { warn(`coachstart_read_failed:${teamId}`, e); cached = null; }
+      }
+      if (cached && (cached.start || cached.none === true)) info = cached;
+      else if (!apiBudget || apiBudget.canAfford(1)) {
+        try {
+          const d = await callApiFootball("/coachs", { team: teamId });
+          managerStats.fetched++;
+          const cur = currentCoachStartOf((d && d.response) || [], teamId);
+          info = cur ? { start: cur.start, name: cur.name, at: runAt.toISOString() } : { none: true, at: runAt.toISOString() };
+          if (upstashEnabled) await upstashCmd(["SET", key, JSON.stringify(info), "EX", String(3 * 86400)]).catch((e) => warn(`coachstart_save_failed:${teamId}`, e));
+        } catch (e) { managerStats.fetchFailed++; warn(`coachstart_fetch_failed:${teamId}`, e); info = null; }
+      }
+      coachStartCache.set(teamId, info);
+    }
+    const t = info && info.start ? Date.parse(`${info.start}T00:00:00Z`) : NaN;
+    if (!Number.isFinite(t) || t > kickoffMs) { managerStats.unknown++; return null; }
+    managerStats.known++;
+    return (kickoffMs - t) <= MANAGER_NEW_DAYS * 86400000 ? 1 : 0;
+  }
+  // v105: 予想スタメン・得点者の予想を作れた数(開示用)
+  const v105LineupToday = { lineupBoth: 0, lineupOne: 0, xiRatingBoth: 0, scorers: 0, firstGoal: 0, halves: 0, lineupChecked: 0, scorerChecked: 0 };
   const pendingIds = (await upstashCmd(["LRANGE", "learn:ownpred:pending", "0", String(OWN_PREDICT_RESOLVE_CAP - 1)]).catch(() => [])) || [];
   // ---- v97(全体監査): 保留中の記録を MGET でまとめ読みし、「読めなかった」を区別する ----
   //   旧実装は1件ずつ upstashGetJSON(失敗→null)で読み、null なら「記録が無い」と見なして
@@ -1490,6 +1617,7 @@ async function runDailyLearning(deps) {
   const pendingRead = await readManyJSON({ upstashCmd, upstashGetJSON }, pendingIds.map((id) => `learn:ownpred:${id}`));
   if (pendingRead.readFailed && pendingIds.length) warn(`pending_records_read_failed:${pendingRead.firstError || "store"}`);
   let pendingSkippedNotFinished = 0; // v97: キックオフ+2時間を過ぎていないため API を呼ばなかった件数(実測)
+  let v105EmbeddedLineupsUsed = 0; // v105: 外れた試合の照合に、答え合わせの応答の先発を使えた数(/fixtures/lineups を取り直さなかった数)
   for (let pIdx = 0; pIdx < pendingIds.length; pIdx++) {
     const fixtureIdStr = pendingIds[pIdx];
     try {
@@ -1602,6 +1730,30 @@ async function runDailyLearning(deps) {
         }
       } catch (e) { errors.push(`accuracy_scoring_failed:${fixtureIdStr}:${e.message}`); }
 
+      // ---- v105 L/N: 実際の先発と得点の記録(答え合わせの応答に入っていれば。API の追加 0) ----
+      //   ① 両チームの「直近の先発」として保存(翌日以降の予想スタメンの土台)
+      //   ② 予想スタメンの答え合わせ(11人中◯人)  ③ 得点者・先制点・前半/後半の採点
+      let compactActual = null;
+      try {
+        compactActual = await saveLineupsOfFixture(fx);
+        if (compactActual) xiStats.fromResolve++;
+        if (compactActual && record.predictedLineup) {
+          const chk = {};
+          for (const side of ["home", "away"]) {
+            const pl = record.predictedLineup[side];
+            const act = compactActual.teams.find((t) => t.teamId === Number(record[`${side}TeamId`]));
+            const h = (pl && act) ? predictedLineupMod.lineupHits(pl.xi, act.xi) : null;
+            if (h) chk[side] = h;
+          }
+          if (Object.keys(chk).length) { record.lineupCheck = chk; v105LineupToday.lineupChecked++; }
+        }
+        if (record.scorers) {
+          const facts = scorerModel.goalFactsOf(fx, record.homeTeamId, record.awayTeamId);
+          const sc = scorerModel.scoreScorerView(record.scorers, facts, Number(scoreForGrading.home) + Number(scoreForGrading.away));
+          if (sc) { record.scorerCheck = sc; v105LineupToday.scorerChecked++; }
+        }
+      } catch (e) { warn(`v105_resolve_extras_failed:${fixtureIdStr}`, e); }
+
       // ---- v54「対決の全国ランキング」: この試合に登録された利用者ピックを採点する ----
       //   キックオフ前に登録された分だけが対象(後出し不可はAPI側で保証済み)。
       //   採点後はピックを削除するため二重採点は起こらない。失敗しても学習は止めない。
@@ -1659,7 +1811,10 @@ async function runDailyLearning(deps) {
       const failureReasons = record.correct ? [] : classifyFailureReasons(record, record.weightsSnapshot);
       record.failureReasons = failureReasons;
       // v98: 外れた試合でデータが欠けていたチームは、翌日の収集で優先的に取りに行く候補にする
-      if (!record.correct && Array.isArray(record.missingFeatures) && record.missingFeatures.length) {
+      //   v105.1: 取りに行っても埋まらないもの(止まっている提供元のクラブElo・得点ランキングに該当なし)と、
+      //   チームのデータではないもの(市場オッズ・対戦成績)だけが欠けていた試合は、候補にしない
+      //   (これまでは外れた試合のほぼ全部のチームが候補に入り、優先の意味が無くなっていた)。
+      if (!record.correct && fetchableMissingOf(record).some((k) => k !== "marketEdge" && k !== "headToHeadDiff")) {
         for (const side of ["home", "away"]) {
           const tid = record[`${side}TeamId`];
           const nameEn = record[`${side}TeamEn`];
@@ -1683,10 +1838,17 @@ async function runDailyLearning(deps) {
         let resolvedContext = null;
         // 予算はcallApiFootball内で確保されるため、ここでは消費せず残量だけ確認する(二重計上の防止)
         const canSpendLineup = apiBudget ? apiBudget.canAfford(1) : true;
-        if (canSpendLineup) {
+        // v105: 答え合わせの応答に監督・布陣・先発が入っていれば、それを使う(/fixtures/lineups を取り直さない)
+        const embedded = (fx && Array.isArray(fx.lineups) && fx.lineups.length >= 2) ? fx.lineups : null;
+        if (canSpendLineup || embedded) {
           try {
-            const lu = await callApiFootball("/fixtures/lineups", { fixture: fixtureIdStr });
-            const rows = (lu && lu.response) || [];
+            const lu = embedded ? { response: embedded } : await callApiFootball("/fixtures/lineups", { fixture: fixtureIdStr });
+            const rows0 = (lu && lu.response) || [];
+            // 両チームの行は番号で見分ける(番号が分からない記録は、これまでどおり並び順)
+            const byTeam = (tid) => (Number.isFinite(Number(tid)) ? rows0.find((r) => r && r.team && Number(r.team.id) === Number(tid)) : null) || null;
+            const hB = byTeam(record.homeTeamId), aB = byTeam(record.awayTeamId);
+            const rows = (hB && aB) ? [hB, aB] : rows0;
+            if (embedded) v105EmbeddedLineupsUsed++;
             const homeRow = rows[0] || null;
             const awayRow = rows[1] || null;
             const names = (row) => (row && Array.isArray(row.startXI))
@@ -1731,7 +1893,9 @@ async function runDailyLearning(deps) {
       await upstashCmd(["LREM", "learn:ownpred:pending", "0", fixtureIdStr]).catch(() => {});
       await upstashCmd(["INCR", "learn:ownpred:resolved"]).catch(() => {});
       if (record.correct) await upstashCmd(["INCR", "learn:ownpred:correct"]).catch(() => {});
-      await upstashCmd(["RPUSH", "learn:ownpred:recent", JSON.stringify(record)]).catch(() => {});
+      // v105: 学習用の写しには、予想スタメンの名簿を入れない(答え合わせの数 lineupCheck は残す。写しを太らせない)
+      const recentCopy = record.predictedLineup ? (() => { const c = { ...record }; delete c.predictedLineup; return c; })() : record;
+      await upstashCmd(["RPUSH", "learn:ownpred:recent", JSON.stringify(recentCopy)]).catch(() => {});
       await upstashCmd(["LTRIM", "learn:ownpred:recent", String(-OWN_PRED_RECENT_KEEP), "-1"]).catch(() => {});
       matchesResolvedToday++;
 
@@ -1939,6 +2103,32 @@ async function runDailyLearning(deps) {
   // 同一実行内で learn:ownpred:recent を二度読みしない。第8次監査の方針を維持)
   let recentRecordsShared = null;
   let recentRecordsReadFailed = false; // v103: 一覧を読めなかった回か(読めなかった回の一覧は空。「0件」とは区別する)
+  let recentRecordsRawLength = null; // v103.1: 一覧そのものの件数(読めなかった行も数える。保存の上限に達しているかの判定に使う)
+  // ---- v105 G/F: 自前Elo の表・事情の目次・記録に補う値の表(④-b で過去試合を作り直したときに保存したもの) ----
+  //   1回の実行で1回だけ読む。まだ無い日・読めなかった日・形が違うものは null(予想の事情・Elo は null = 特徴量 0。記録にも補わない)。
+  let v105StoreOnce; // undefined = まだ読んでいない
+  async function loadV105Once() {
+    if (v105StoreOnce !== undefined) return v105StoreOnce;
+    v105StoreOnce = { elo: null, meta: null, feat: null, readFailed: [], invalid: [] };
+    if (!upstashEnabled) return v105StoreOnce;
+    const read = async (name, key, ok) => {
+      let raw;
+      try { raw = await upstashCmd(["GET", key]); }
+      catch (e) { v105StoreOnce.readFailed.push(name); warn(`v105_read_failed:${name}`, e); return null; }
+      if (raw === null || raw === undefined) return null;
+      let v = null;
+      try { v = typeof raw === "object" ? raw : JSON.parse(raw); }
+      catch (e) { v105StoreOnce.invalid.push(name); warn(`v105_parse_failed:${name}`, e); return null; }
+      if (!ok(v)) { v105StoreOnce.invalid.push(name); warn(`v105_invalid:${name}`); return null; }
+      return v;
+    };
+    v105StoreOnce.elo = await read("elo", ownEloMod.ELO_KEY, (v) => v && v.v === ownEloMod.ELO_VERSION && v.teams && typeof v.teams === "object");
+    v105StoreOnce.meta = await read("meta", contextFeatures.CTX_META_KEY, (v) => v && v.v === contextFeatures.CTX_META_VERSION);
+    v105StoreOnce.feat = await read("feat", contextFeatures.CTX_FEAT_KEY, (v) => v && v.map && typeof v.map === "object");
+    return v105StoreOnce;
+  }
+  let v105EnrichedRecords = 0; // v105: 一覧のうち、学習の材料の行から5つの特徴量を補った記録の数(開示用)
+  let v1051StandingsRedefined = 0; // v105.1: そのうち、順位・勝点を学習の材料の値(国内リーグの順位表)に置き換えた記録の数(リーグの決め方を直す前の記録)
   async function loadRecentRecordsOnce() {
     if (recentRecordsShared) return recentRecordsShared;
     // v86: 窓が2000件になったため、一括読み(LRANGE 0..-1)ではなく分割読み出しを使う
@@ -1946,8 +2136,64 @@ async function runDailyLearning(deps) {
     const readState = { failed: false };
     const raw = await lrangeAllChunked(upstashCmd, "learn:ownpred:recent", 100, readState);
     if (readState.failed) recentRecordsReadFailed = true;
+    recentRecordsRawLength = raw.length;
     recentRecordsShared = raw.map((s) => { try { return JSON.parse(s); } catch (e) { return null; } }).filter(Boolean);
+    // v105: v105 より前に立てた予想の記録には、自前Elo・試合の事情の5つの特徴量が無い。重みを学ぶ・確かめるときのために、
+    //   同じ試合の学習の材料の行(その試合より前の情報だけで作った値)から補う。写しを返す(保存してある記録は書き換えない)。
+    try {
+      const v105 = await loadV105Once();
+      if (v105.feat && v105.feat.map) {
+        recentRecordsShared = recentRecordsShared.map((r) => contextFeatures.enrichRecordFeatures(r, v105.feat.map));
+        v105EnrichedRecords = recentRecordsShared.filter((r) => r && Array.isArray(r.ctxEnriched)).length;
+        v1051StandingsRedefined = recentRecordsShared.filter((r) => r && Array.isArray(r.ctxEnriched) && r.ctxEnriched.includes("standingsDiff")).length;
+      }
+    } catch (e) { warn("v105_enrich_failed", e); }
     return recentRecordsShared;
+  }
+
+  // ---- v103.1: 見出しの的中率(直近30日・直近1週間・引き分けの割合)を集計して保存する ----
+  //   答え合わせ(②)が終わったあとの一覧(今日の答え合わせを含む)から数える(learning/headlineStats.js)。
+  //   一覧は似た試合の検索・重みの学習と共有するので、保存先の読み出しは増えない。保存するのは小さな集計1つだけ。
+  //   一覧を読めなかった回は保存しない(前回の集計のまま。「0件」と取り違えない)。予想・学習・採点は何も変えない。
+  let headlineToday = null;
+  if (upstashEnabled) {
+    try {
+      const recsForHeadline = await loadRecentRecordsOnce();
+      if (recentRecordsReadFailed) {
+        warn("headline_skipped_records_read_failed");
+        headlineToday = { saved: false, reasonJa: "答え合わせの記録を読み出せなかったため、見出しの集計を見送りました(前回の集計のまま)。" };
+      } else {
+        const headlineDoc = headlineStats.buildHeadline(recsForHeadline, {
+          todayKey: dateKey,
+          dateKeyOf: (iso) => (typeof appDateKeyFn === "function" ? appDateKeyFn(new Date(iso)) : new Date(iso).toISOString().slice(0, 10)),
+          listLength: Number.isFinite(recentRecordsRawLength) ? recentRecordsRawLength : recsForHeadline.length,
+          keepLimit: OWN_PRED_RECENT_KEEP, nowIso: runAt.toISOString(), builtBy: "daily",
+        });
+        const headlineSaved = await upstashSetJSON(headlineStats.HEADLINE_KEY, headlineDoc);
+        headlineToday = { saved: headlineSaved !== false, ...headlineStats.briefOf(headlineDoc) };
+        if (headlineSaved === false) errors.push("headline_save_failed:見出しの集計(直近30日)を保存できませんでした(前回の集計のまま)");
+      }
+    } catch (e) {
+      warn("headline_build_failed", e);
+      headlineToday = { saved: false, reasonJa: "見出しの集計を作れませんでした(前回の集計のまま)。" };
+    }
+  }
+
+  // ---- v105 L/N: 予想スタメン・得点者の答え合わせの集計(直近30日)。見出しと同じ一覧から数えて保存する ----
+  //   一覧を読めなかった回は保存しない(前回の集計のまま。「0件」と取り違えない)。
+  let v105ChecksToday = null;
+  if (upstashEnabled) {
+    try {
+      const recsForChecks = await loadRecentRecordsOnce();
+      if (recentRecordsReadFailed) {
+        v105ChecksToday = { saved: false, reasonJa: "答え合わせの記録を読み出せなかったため、予想スタメン・得点者の集計を見送りました(前回の集計のまま)。" };
+      } else {
+        const doc = v105Checks.summarizeV105Checks(recsForChecks, { nowMs: runAt.getTime() });
+        const okChecks = await upstashSetJSON(v105Checks.V105_CHECKS_KEY, doc);
+        v105ChecksToday = { saved: okChecks !== false, lineupTeams: doc.lineup.teams, scorerMatches: doc.scorers.matches, firstGoalN: doc.firstGoal.n };
+        if (okChecks === false) warn("v105_checks_save_failed");
+      }
+    } catch (e) { warn("v105_checks_failed", e); v105ChecksToday = { saved: false }; }
   }
 
   let clubEloBackfillResult = null; // v57: クラブElo履歴の一度きりバックフィル結果
@@ -1970,6 +2216,13 @@ async function runDailyLearning(deps) {
   //   取れない日は7日以内の保存で継続(staleDaysを開示)。それも無ければ特徴量0。
   let clubEloDailyRows = [], clubEloByNormMap = null, clubEloMeta = null, clubEloUsedToday = 0;
   let squadRatingUsedToday = 0; // v98: 両チームの主力評価点が揃った予想の数(特徴量⑤の検証材料)
+  // v105: 自前Elo・試合の事情が使えた予想の数(両チームとも値があった数。ダービー・欧州の疲れは印が付いた数)
+  const v105UsedToday = { predictions: 0, ownElo: 0, rest: 0, euroLoad: 0, stakes: 0, derby: 0 };
+  // v105.1: 順位・得点ランキングを引くリーグの決め方の内訳(その試合のリーグ/チームの国内リーグ/分からない)と、これまでの決め方と食い違った数
+  const leagueRuleToday = { v: leagueRule.LEAGUE_RULE_VERSION, predictions: 0, matchLeague: 0, ownLeague: 0, unknownHome: 0, unknownAway: 0, differsFromLegacy: 0 };
+  // v106: 今日見た実際の試合が言っているシーズンの番号(リーグごと)。過去試合の取り込み(④-b)が、取りに行く番号の一覧に足す
+  //   (J1 の 2026/27 のように、提供元の番号が「翌年」に進んでいるリーグを取りこぼさない)
+  const seasonsSeenToday = {};
   try {
     // v73: fetchFnの注入を外し、clubElo内蔵のNode標準トランスポート(https.request)を使う。
     //   接続タイムアウトを自由に制御でき、失敗時に生のエラーコード+所要msが試行ごとに残る。
@@ -2213,20 +2466,48 @@ async function runDailyLearning(deps) {
       // 追加のAPI呼び出しが発生してもAPI-Footballの利用上限への影響は限定的。
       const homeTeamId = homeForm.teamId;
       const awayTeamId = awayForm.teamId;
-      const homeFixturesForLeague = homeForm.fixtures || [];
-      const leagueId = inferLeagueIdFromFixtures(homeFixturesForLeague) || inferLeagueIdFromFixtures(awayForm.fixtures || []);
-      const season = new Date(runAt).getUTCMonth() + 1 >= 7 ? runAt.getUTCFullYear() : runAt.getUTCFullYear() - 1;
+      // ---- v105.1: 順位・得点ランキングを引くリーグは、学習の材料と同じ定義で決める ----
+      //   リーグ戦の予想 … 両チームとも、その試合のリーグ(同じ順位表)
+      //   カップ戦・大陸の大会 … それぞれのチームの国内リーグ(最後の国内リーグ戦から45日以内のときだけ)
+      //   これまでは「直近の1試合の大会」で決めていたため、直近がカップ戦・欧州の大会だったチームは、
+      //   別の大会の順位表の勝点を使うか、「分からない」になっていた(learning/leagueRule.js の説明)。
+      const fxLeague = (fx && fx.league) || {};
+      // v106: 予想する試合と、両チームの直近の試合が言っているシーズンの番号を覚える(④-b の過去試合の取り込みが使う)
+      seasonRule.noteSeasonsSeen(seasonsSeenToday, [fx, ...(homeForm.fixtures || []), ...(awayForm.fixtures || [])], runAt.getTime());
+      const lgPick = leagueRule.leaguesForMatch({
+        matchLeagueId: fxLeague.id, matchRound: fxLeague.round,
+        homeFixtures: homeForm.fixtures || [], awayFixtures: awayForm.fixtures || [], refMs: koMsForGuard,
+        knownOnly: true, // カップ戦・大陸の大会では、学習している国内リーグのチームだけ(学習の材料と同じ)
+      });
+      const leagueId = lgPick.home;      // ホームのチームのリーグ(分からなければ null = 順位・得点ランキングは使わない)
+      const awayLeagueId = lgPick.away;  // アウェイのチームのリーグ
+      {
+        // これまでの決め方と食い違った数を数える(開示用。どれくらいの予想で材料が変わるかを本番で測る)
+        const legacyHome = leagueRule.legacyFirstLeagueOf(homeForm.fixtures || []) || leagueRule.legacyFirstLeagueOf(awayForm.fixtures || []);
+        const legacyAway = leagueRule.legacyFirstLeagueOf(awayForm.fixtures || []) || legacyHome;
+        leagueRuleToday.predictions++;
+        if (lgPick.matchIsLeague) leagueRuleToday.matchLeague++; else leagueRuleToday.ownLeague++;
+        if (leagueId === null) leagueRuleToday.unknownHome++;
+        if (awayLeagueId === null) leagueRuleToday.unknownAway++;
+        if (Number(legacyHome) !== Number(leagueId) || Number(legacyAway) !== Number(awayLeagueId)) leagueRuleToday.differsFromLegacy++;
+      }
+      // v105: シーズンはチームごとに数える(予想する試合と同じリーグならその試合のシーズン、違えばチームの直近の試合のシーズン。
+      //   決まり(7月で切り替え)より新しい側にだけ動く = 暦年のリーグの 1〜6月に、終わった前のシーズンの怪我人・順位を取りに行かない)
+      //   v105.1: シーズンを数えるリーグは、順位を引くリーグ。カップ戦・大陸の大会で順位を「わざと使わない」チーム(国内リーグ戦が45日より前・学習していないリーグ)は、
+      //   チームの国内リーグで数える(順位には使わないが、今のシーズンは分かる。null のままだと決まり(7月で切り替え)に戻り、暦年のリーグのクラブの怪我人を前のシーズンで引いてしまう)
+      const homeSeason = seasonRule.teamSeasonOf({ fixtures: homeForm.fixtures || [], leagueId: lgPick.homeSeasonLeague, matchLeagueId: fxLeague.id, matchSeason: fxLeague.season, runAt, leagueSeasonOf });
+      const awaySeason = seasonRule.teamSeasonOf({ fixtures: awayForm.fixtures || [], leagueId: lgPick.awaySeasonLeague, matchLeagueId: fxLeague.id, matchSeason: fxLeague.season, runAt, leagueSeasonOf });
       const [homeInjuries, awayInjuries, homeStandings, awayStandings, h2h] = await Promise.all([
-        fetchInjuryCountFeature(homeTeamId, season, callApiFootball),
-        fetchInjuryCountFeature(awayTeamId, season, callApiFootball),
+        fetchInjuryCountFeature(homeTeamId, homeSeason, callApiFootball),
+        fetchInjuryCountFeature(awayTeamId, awaySeason, callApiFootball),
         // 第4次監査で発見した欠陥の修正: 両チームの順位を同じリーグIDで引いていたため、
         // アウェイチームがそのリーグの順位表に載っていない場合(別リーグ・カップ戦の
         // 相手など)に points/played が0扱いになり、standingsDiff が
         // 「ホームの勝点/試合 − 0」という誤った大きな差になっていた。
         // オンデマンド分析側(server.js)は既にチームごとにリーグIDを推定しているので、
         // 日次ジョブ側も同じ扱いに揃える。
-        fetchStandingsFeature(leagueId, season, homeTeamId, callApiFootball),
-        fetchStandingsFeature(inferLeagueIdFromFixtures(awayForm.fixtures || []) || leagueId, season, awayTeamId, callApiFootball),
+        fetchStandingsFeature(leagueId, homeSeason, homeTeamId, callApiFootball),
+        fetchStandingsFeature(awayLeagueId, awaySeason, awayTeamId, callApiFootball),
         fetchHeadToHeadFeature(homeTeamId, awayTeamId, callApiFootball),
       ]);
       // ---- 2026年8月・優先順位②: Proプラン移行に伴う特徴量の拡張 ----
@@ -2257,15 +2538,17 @@ async function runDailyLearning(deps) {
         fetchTeamXgAverage(homeForm.fixtures || [], homeTeamId, callApiFootball, { limit: XG_SAMPLE_FIXTURES, canSpend: canSpendXg }).catch(() => ({ xgNet: null })),
         fetchTeamXgAverage(awayForm.fixtures || [], awayTeamId, callApiFootball, { limit: XG_SAMPLE_FIXTURES, canSpend: canSpendXg }).catch(() => ({ xgNet: null })),
         (async () => {
-          const key = `${leagueId}:${homeTeamId}`;
+          const key = `${leagueId}:${homeSeason}:${homeTeamId}`;
           if (teamTopScorerCache.has(key)) return teamTopScorerCache.get(key);
-          const r = await fetchTeamTopScorer(leagueId, season, homeTeamId, callApiFootball).catch(() => ({ player: null }));
+          const r = await fetchTeamTopScorer(leagueId, homeSeason, homeTeamId, callApiFootball).catch((e) => ({ player: null, error: String((e && e.message) || e).slice(0, 80) }));
           teamTopScorerCache.set(key, r); return r;
         })(),
         (async () => {
-          const key = `${leagueId}:${awayTeamId}`;
+          // v105.1: 相手チームは、相手のリーグ・シーズンで引く(リーグ戦なら両チームとも同じリーグ。カップ戦・大陸の大会なら、それぞれの国内リーグ)。
+          //   v105 までは、両チームとも予想する側のリーグで引いていた(別のリーグの相手は、いつも「該当なし」になっていた)。
+          const key = `${awayLeagueId}:${awaySeason}:${awayTeamId}`;
           if (teamTopScorerCache.has(key)) return teamTopScorerCache.get(key);
-          const r = await fetchTeamTopScorer(leagueId, season, awayTeamId, callApiFootball).catch(() => ({ player: null }));
+          const r = await fetchTeamTopScorer(awayLeagueId, awaySeason, awayTeamId, callApiFootball).catch((e) => ({ player: null, error: String((e && e.message) || e).slice(0, 80) }));
           teamTopScorerCache.set(key, r); return r;
         })(),
       ]);
@@ -2343,11 +2626,79 @@ async function runDailyLearning(deps) {
         } catch (e) { homeSquadRating = null; awaySquadRating = null; }
         if (Number.isFinite(homeSquadRating) && Number.isFinite(awaySquadRating)) squadRatingUsedToday++;
       }
+      // ---- v105 L/E: 予想スタメンと、先発11人の評価点(選手索引の今季の平均評価点) ----
+      //   直近の先発(保存してあるもの・無ければ直近の試合を1回取り寄せる)から、欠場の選手を外して作る。
+      //   先発11人の評価点は特徴量 xiRatingDiff(重みは既定 0。自社の記録で学び、関門を通ったときだけ効く)。
+      let lineupPred = { home: null, away: null }, playersH = null, playersA = null;
+      const xiRatingsNow = { home: null, away: null };
+      try {
+        if (typeof deps.playersOfTeam === "function") {
+          [playersH, playersA] = await Promise.all([
+            deps.playersOfTeam(homeTeamId, fx.teams && fx.teams.home && fx.teams.home.name),
+            deps.playersOfTeam(awayTeamId, fx.teams && fx.teams.away && fx.teams.away.name),
+          ]);
+        }
+        const luH = await ensureLatestLineup(homeTeamId, homeForm.fixtures || []);
+        const luA = await ensureLatestLineup(awayTeamId, awayForm.fixtures || []);
+        // 欠場: 怪我人の特徴量と同じ問い合わせ(実行中の記憶から読むので、追加の取得はない)。取れなければ「分からない」
+        const injOf = async (tid, seasonOfTeam) => {
+          try { const d = await callApiFootball("/injuries", { team: tid, season: seasonOfTeam }); return (d && Array.isArray(d.response)) ? d.response : null; }
+          catch (e) { warn(`v105_injuries_failed:${tid}`, e); return null; }
+        };
+        const [injH, injA] = await Promise.all([injOf(homeTeamId, homeSeason), injOf(awayTeamId, awaySeason)]);
+        const unknownUn = { out: new Set(), doubtful: new Set(), basis: "unknown" };
+        const predOf = (lu, inj, players) => predictedLineupMod.predictXI({
+          lineups: lu, players, kickoffMs: koMsForGuard, leagueId: fxLeagueId,
+          unavailable: inj ? predictedLineupMod.unavailableOf(inj, fixtureId, koMsForGuard) : unknownUn,
+        });
+        lineupPred = { home: predOf(luH, injH, playersH), away: predOf(luA, injA, playersA) };
+        if (lineupPred.home && Array.isArray(playersH)) xiRatingsNow.home = predictedLineupMod.xiRatingOf(lineupPred.home.xi, predictedLineupMod.ratingMapOf(playersH));
+        if (lineupPred.away && Array.isArray(playersA)) xiRatingsNow.away = predictedLineupMod.xiRatingOf(lineupPred.away.xi, predictedLineupMod.ratingMapOf(playersA));
+        if (lineupPred.home && lineupPred.away) v105LineupToday.lineupBoth++; else if (lineupPred.home || lineupPred.away) v105LineupToday.lineupOne++;
+        if (Number.isFinite(xiRatingsNow.home) && Number.isFinite(xiRatingsNow.away)) v105LineupToday.xiRatingBoth++;
+      } catch (e) { warn(`v105_lineup_failed:${fixtureId}`, e); lineupPred = { home: null, away: null }; }
+      // ---- v105 G/F: 自前Elo・試合の事情(学習の材料と同じ定義・同じ関数) ----
+      //   表・目次が無い日(v105 の最初の過去試合の作り直しの前・読めなかった日)は null = 特徴量 0(予想は変わらない)。
+      //   終盤の争いは、その試合のリーグ・シーズンの順位表(/standings。1回の実行の中では同じ応答を使い回す)から数える。
+      let v105Ctx = { home: {}, away: {} };
+      try {
+        const v105 = await loadV105Once();
+        const fxSeason = (fx.league && Number.isFinite(Number(fx.league.season))) ? Number(fx.league.season) : null;
+        let stakesStandings = null;
+        if (v105.meta && fxLeagueId !== null && fxSeason !== null && contextFeatures.STAKES_LEAGUE_IDS.includes(fxLeagueId)) {
+          try {
+            const sd = await callApiFootball("/standings", { league: fxLeagueId, season: fxSeason });
+            stakesStandings = (sd && sd.response) || null;
+          } catch (e) { warn(`v105_standings_failed:${fixtureId}`, e); stakesStandings = null; }
+        }
+        v105Ctx = contextFeatures.liveMatchContext({
+          homeId: homeTeamId, awayId: awayTeamId, kickoffMs: koMsForGuard, leagueId: fxLeagueId, season: fxSeason,
+          homeFixtures: homeForm.fixtures || [], awayFixtures: awayForm.fixtures || [], standingsResponse: stakesStandings,
+          meta: v105.meta, eloTable: v105.elo, eloForPrediction: ownEloMod.eloForPrediction,
+        });
+      } catch (e) { warn(`v105_context_failed:${fixtureId}`, e); v105Ctx = { home: {}, away: {} }; }
+      {
+        const h = v105Ctx.home || {}, a = v105Ctx.away || {};
+        v105UsedToday.predictions++;
+        if (Number.isFinite(h.ownElo) && Number.isFinite(a.ownElo)) v105UsedToday.ownElo++;
+        if (Number.isFinite(h.restDays) && Number.isFinite(a.restDays)) v105UsedToday.rest++;
+        if (h.euroLoad === 1 || a.euroLoad === 1) v105UsedToday.euroLoad++;
+        if ((h.stakes === 0 || h.stakes === 1) && (a.stakes === 0 || a.stakes === 1)) v105UsedToday.stakes++;
+        if (h.derby === 1 && a.derby === 1) v105UsedToday.derby++;
+      }
+      // v105 F: 監督交代の直後(就任60日以内)。両チームとも分かるときだけ特徴量になる(片方だけなら差 0)
+      let mgrH = null, mgrA = null;
+      try { [mgrH, mgrA] = [await managerNewOf(homeTeamId, koMsForGuard), await managerNewOf(awayTeamId, koMsForGuard)]; }
+      catch (e) { warn(`v105_manager_failed:${fixtureId}`, e); mgrH = null; mgrA = null; }
+      if (mgrH === null || mgrA === null) { mgrH = null; mgrA = null; }
       const built = buildMatchFeatures(
-        { teamId: homeTeamId, form: homeForm, injuries: homeInjuries, standings: homeStandings, xg: homeXg, topScorer: homeTop, ratingExpGoals: ratingEg ? ratingEg.home : null, clubElo: homeClubElo, squadRating: homeSquadRating },
-        { teamId: awayTeamId, form: awayForm, injuries: awayInjuries, standings: awayStandings, xg: awayXg, topScorer: awayTop, ratingExpGoals: ratingEg ? ratingEg.away : null, clubElo: awayClubElo, squadRating: awaySquadRating },
+        { teamId: homeTeamId, form: homeForm, injuries: homeInjuries, standings: homeStandings, xg: homeXg, topScorer: homeTop, ratingExpGoals: ratingEg ? ratingEg.home : null, clubElo: homeClubElo, squadRating: homeSquadRating, ...v105Ctx.home, xiRating: xiRatingsNow.home, managerNew: mgrH },
+        { teamId: awayTeamId, form: awayForm, injuries: awayInjuries, standings: awayStandings, xg: awayXg, topScorer: awayTop, ratingExpGoals: ratingEg ? ratingEg.away : null, clubElo: awayClubElo, squadRating: awaySquadRating, ...v105Ctx.away, xiRating: xiRatingsNow.away, managerNew: mgrA },
         h2h,
-        marketImplied // v47: 市場オッズを特徴量 marketEdge として渡す(無ければ0)
+        marketImplied, // v47: 市場オッズを特徴量 marketEdge として渡す(無ければ0)
+        // v105.1: カップ戦・大陸の大会で、定義上「順位・得点ランキングを使わない」チーム(国内リーグ戦が45日より前・学習していないリーグ)がいる試合は、
+        //   その2つを「データ不足」に数えない(取りに行っても埋まらない)
+        { notApplicable: (leagueRule.isByDesignUnknown(lgPick.homeBasis) || leagueRule.isByDesignUnknown(lgPick.awayBasis)) ? ["standingsDiff", "topScorerDiff"] : [] }
       );
       const homeCtx = built.homeCtx;
       const awayCtx = built.awayCtx;
@@ -2500,7 +2851,24 @@ async function runDailyLearning(deps) {
         awayTeamId: Number.isFinite(awayTeamId) ? awayTeamId : null,
         supplied: built.supplied,
         missingFeatures: built.missingFeatures,
+        // v105.1: 「取得の失敗ではない」と分かっている特徴量(得点ランキングに該当の選手がいない など)。missingFeatures には入れない
+        notApplicable: built.notApplicable || [],
         squadRatings: { home: Number.isFinite(homeSquadRating) ? homeSquadRating : null, away: Number.isFinite(awaySquadRating) ? awaySquadRating : null },
+        // v105.1: 順位・得点ランキングを引いたリーグと、その決め方(v=2: 学習の材料と同じ定義。これが無い記録は「直近の1試合の大会」で決めていた)
+        leagueBasis: { v: leagueRule.LEAGUE_RULE_VERSION, home: leagueId, away: awayLeagueId, matchIsLeague: lgPick.matchIsLeague, homeBasis: lgPick.homeBasis, awayBasis: lgPick.awayBasis },
+        // v105: 予想に使った自前Elo・試合の事情(値そのもの。特徴量は features の差。どれも無ければ記録しない)
+        ...(() => {
+          const pick = (c, mgr) => ({ ownElo: c.ownElo ?? null, restDays: c.restDays ?? null, euroLoad: c.euroLoad ?? null, stakes: c.stakes ?? null, managerNew: mgr });
+          const h = pick(v105Ctx.home || {}, mgrH), a = pick(v105Ctx.away || {}, mgrA);
+          const derby = (v105Ctx.home && v105Ctx.home.derby === 1) ? 1 : ((v105Ctx.home && v105Ctx.home.derby === 0) ? 0 : null);
+          const any = [...Object.values(h), ...Object.values(a), derby].some((v) => v !== null);
+          return any ? { matchContext: { home: h, away: a, derby } } : {};
+        })(),
+        // v105 L/E: 予想スタメン(各チーム。作れなかった側は null)と、先発11人の評価点
+        ...((lineupPred.home || lineupPred.away) ? { predictedLineup: {
+          home: predictedLineupMod.compactPrediction(lineupPred.home), away: predictedLineupMod.compactPrediction(lineupPred.away),
+        } } : {}),
+        ...((Number.isFinite(xiRatingsNow.home) || Number.isFinite(xiRatingsNow.away)) ? { xiRatings: { home: xiRatingsNow.home, away: xiRatingsNow.away } } : {}),
         // v63: 期待得点が現実的な範囲(0.2〜4.0)の外へ出たか。出た試合は
         //   モデルが表現できる範囲の外なので、画面で正直に断る材料として残す。
         lambdaClamped: modelOut.lambdaClamped === true,
@@ -2602,6 +2970,25 @@ async function runDailyLearning(deps) {
       try {
         record.tier = confidenceTiers.stampFor(record, tierModelOnce, displayCalibrationMapOnce);
       } catch (e) { warn(`tier_stamp_failed:${fixtureId}`, e); record.tier = null; }
+      // ---- v105 N: 得点しそうな選手・先制点・前半/後半(公開している予想と同じ期待得点から) ----
+      //   期待得点は、画面の「試合内容の見立て」と同じもの(公開中の勝敗確率と整合する版を出している日はそちら)。
+      try {
+        const cont = record.content;
+        const useFin = !!(cont && cont.disp === "final" && cont.fin && cont.fin.ok && Number.isFinite(cont.fin.lh) && Number.isFinite(cont.fin.la));
+        const v105s = await loadV105Once();
+        const sv = scorerModel.buildScorerView({
+          lh: useFin ? cont.fin.lh : homeLambda, la: useFin ? cont.fin.la : awayLambda, src: useFin ? "final" : "lambda",
+          homeXi: lineupPred.home ? lineupPred.home.xi : null, awayXi: lineupPred.away ? lineupPred.away.xi : null,
+          homePlayers: playersH, awayPlayers: playersA, posRates: await positionRatesOnce(),
+          halftimeShare: contextFeatures.halftimeShareFor(v105s.meta, fxLeagueId),
+        });
+        if (sv) {
+          record.scorers = sv;
+          if (sv.home || sv.away) v105LineupToday.scorers++;
+          if (sv.firstGoal) v105LineupToday.firstGoal++;
+          if (sv.halves) v105LineupToday.halves++;
+        }
+      } catch (e) { warn(`v105_scorers_failed:${fixtureId}`, e); }
       // v97(全体監査): 本体が保存できていないのに保留リスト・累計だけ増やさない
       //   (旧実装は SET の結果を見ずに進み、累計 total が水増しされ、保留に幽霊IDが残っていた)
       const savedPred = await upstashSetJSON(`learn:ownpred:${fixtureId}`, record);
@@ -2758,6 +3145,7 @@ async function runDailyLearning(deps) {
       // 第8次監査: 同日再実行ガード(kb:universe:ran:<date>)の読み書きに使う
       upstashCmd, upstashGetJSON, upstashSetJSON,
       heartbeat, // v102: 長い収集の途中でも進捗の時刻を更新する(動いている学習を「落ちた」と見誤らせない)
+      leagueSeasonOf, // v105: クラブのリーグの今のシーズンで引く(暦年のリーグの 1〜6月)
     }, runAt, dateKey);
     if (universeStats.errors && universeStats.errors.length) errors.push(...universeStats.errors);
     // v92: 収集側で黙って続行した失敗も、成長ログの warnings に合流させる(内訳は universe: を前置)
@@ -2803,6 +3191,8 @@ async function runDailyLearning(deps) {
   let v2AccuracyAfter = null;
   let v1BacktestReference = null; // 旧v1モデルの的中率(参考値。採否の判定には使わない)
   let weightGateToday = null; // v100: 重み採否の関門の実測(物差し・候補数・通過数・採用した関門)
+  let aDeferredToday = null; // v105: ④-b のあとの実行で、A の採用を次の学習に持ち越した回の中身(持ち越さなかった回は null)
+  const A_PENDING_KEY = "learn:weights:pendingA"; // v105: A が採用した変更の前の重み(④-b が過去試合で確かめるまで残す)
   let weightsMetaNow = null;  // v100: 本日の重み学習が読んだ保存済み重みの version / 最終更新
 
   // 2026年8月・第5次監査での設計変更(ご指示「より良い設計を積極的に提案・実装して
@@ -2859,6 +3249,16 @@ async function runDailyLearning(deps) {
       const storedWeights = weightsRead.weights;
       const currentWeights = { ...EXTENDED_DEFAULT_WEIGHTS, ...DEFAULT_WEIGHTS, ...(storedWeights || {}) };
       weightsMetaNow = { version: currentWeights.version || 0, updatedAt: currentWeights.updatedAt || null };
+      // ---- v105: 今日の過去試合によるモデル調整(④-b)が、もう済んでいるか(1日2回の学習の2回目など) ----
+      //   A の採用は、同じ実行の ④-b が過去試合でも確かめる。④-b が済んだあとの実行で採用すると、
+      //   確かめないまま翌日の予想に使われるので、この実行での採用は次の学習に持ち越す(候補の計算と記録は行う)。
+      let aDeferToday = false;
+      if (upstashEnabled) {
+        try {
+          const tunedToday = await upstashGetJSON(`learn:modeltuning:ran:${dateKey}`);
+          aDeferToday = !!(tunedToday && tunedToday.ranAt);
+        } catch (e) { warn("a_defer_check_failed", e); aDeferToday = false; }
+      }
 
       // ---- ホールドアウト分割(直近30%を検証用に取り置く) ----
       // learn:ownpred:recent は古い順に並んでいるため、末尾が新しい。
@@ -2926,6 +3326,18 @@ async function runDailyLearning(deps) {
       } catch (e) { errors.push(`feature_effectiveness_failed:${e.message}`); }
 
       const adopt = async (candidate, method, note, extra) => {
+        // ---- v105: ④-b が済んだあとの実行では、採用を次の学習に持ち越す(過去試合で確かめてから使うため) ----
+        if (aDeferToday) {
+          const deferNoteJa = "候補は関門を通りましたが、今日の過去試合での確認(④-b)はすでに終わっているため、採用は次の学習に持ち越しました(自社の記録で学んだ重みは、過去試合でも悪化しないことを確かめてから使います)。";
+          aDeferredToday = { method, noteJa: deferNoteJa };
+          if (weightGateToday) { weightGateToday.deferred = true; weightGateToday.reasonJa = `${note || ""}${deferNoteJa}`; }
+          await upstashCmd(["RPUSH", "learn:weights:history", JSON.stringify({
+            date: dateKey, adopted: false, method, oldWeights: currentWeights, newWeights: null,
+            oldAccuracy: baseValid ? baseValid.accuracy : null, newAccuracy: null, sampleSize: validSet.length,
+            note: `${note || ""}${deferNoteJa}`, deferred: true, ...(extra || {}),
+          })]).catch(() => {});
+          return false;
+        }
         // ---- 保存前の安全確認(第5次監査で追加) ----
         if (!isSaneWeights(candidate)) {
           errors.push(`weights_rejected_insane:${method}`);
@@ -2952,6 +3364,12 @@ async function runDailyLearning(deps) {
           holdout: canHoldout, note,
           ...(extra || {}), // v100: oldLogLoss / newLogLoss / gate(検証LogLossの前後と、通った関門)
         })]).catch(() => {});
+        // v105: 採用の前の重みを残す(このあとの ④-b が、過去試合でも悪化していないか確かめる。悪化していれば取り消す)
+        try {
+          await upstashCmd(["SET", A_PENDING_KEY, JSON.stringify({
+            date: dateKey, at: runAt.toISOString(), method, preWeights: currentWeights, postVersion: newWeights.version,
+          }), "EX", String(7 * 86400)]);
+        } catch (e) { warn("a_pending_save_failed", e); }
         return true;
       };
 
@@ -3300,7 +3718,9 @@ async function runDailyLearning(deps) {
         const seasonGuess = (runAt.getUTCMonth() + 1) >= 7 ? runAt.getUTCFullYear() : runAt.getUTCFullYear() - 1;
         xgCollectResult = await xgCollectMod.collectRecentXg(
           { callApiFootball, upstashGetJSON, upstashSetJSON, apiBudget, upstashCmd }, // v97: 読み出し失敗の区別用
-          { leagueIds: activeLeagueIds(), season: seasonGuess, dateStr: yesterday, nowIso: runAt.toISOString() }); // v102 ★2: 照合に通って学習に使っているリーグだけ
+          { leagueIds: activeLeagueIds(), season: seasonGuess, dateStr: yesterday, nowIso: runAt.toISOString(), // v102 ★2: 照合に通って学習に使っているリーグだけ
+            // v105: リーグごとのシーズン(暦年のリーグの 1〜6月は、空ならほかの年でも引く。その日の試合はどれか1つのシーズンにしか無い)
+            seasonsOf: (lg) => seasonRule.seasonCandidatesForDate(lg, Date.parse(`${yesterday}T12:00:00Z`), leagueSeasonOf) });
       } catch (e) {
         errors.push(`xg_collect_failed:${String((e && e.message) || e).slice(0, 40)}`);
       }
@@ -3354,8 +3774,46 @@ async function runDailyLearning(deps) {
       //   それなのに実行中の記憶が、取り直した全シーズンぶんの生の応答(本番 11/18 は 42,654試合。同じ形の合成データで測ると 約55MB)を学習の終わりまで抱えていた。
       //   取り直しの日(3日に1回)だけ、重みの検証の直前の使用量がそのぶん多かった(11/18 の本番: 検証の前に 152MB / 上限 268MB)。
       //   取得するデータ・回数・予算の数え方は変わらない(記憶を通さないだけ)。
+      // ---- v105: A が採用した変更の前の重み(learn:weights:pendingA)。いま保存されている重みが、その採用のものであるときだけ使う ----
+      //   A の採用のあとに別の変更(B・ブレンド・挑戦者)が入っていたら、A の変更だけを切り分けられないので確かめない(印は消す)。
+      let preAForTune = null, aPending = null;
+      if (upstashEnabled) {
+        try {
+          const rawP = await upstashCmd(["GET", A_PENDING_KEY]);
+          aPending = rawP ? (typeof rawP === "object" ? rawP : JSON.parse(rawP)) : null;
+        } catch (e) { warn("a_pending_read_failed", e); aPending = null; }
+        if (aPending && aPending.preWeights && Number(aPending.postVersion) === Number(baseForTune.version || 0)) {
+          preAForTune = { ...EXTENDED_DEFAULT_WEIGHTS, ...DEFAULT_WEIGHTS, ...aPending.preWeights };
+        } else if (aPending) {
+          warn(`a_pending_stale:${aPending.postVersion}:${baseForTune.version || 0}`);
+          await upstashCmd(["DEL", A_PENDING_KEY]).catch((e) => warn("a_pending_del_failed", e));
+          aPending = null;
+        }
+      }
+      // v106: リーグごとの今のシーズンの表(= いま学習の材料にある、いちばん新しいシーズン)の番号も、その日に見た番号に足す
+      //   (取り直しの日に、そのリーグの試合が1つも見えなくても、いちど材料に入った今季を取りこぼさない)
+      seasonRule.noteSeasonsFromTable(seasonsSeenToday, seasonNowSaved, runAt);
       const tuneDeps = { upstashEnabled, upstashCmd, upstashGetJSON, upstashSetJSON, callApiFootball: rawCallApiFootball, apiBudget, heartbeat, clubEloLookup, xgLookup, noteWarning: warn };
-      modelTuning = await tuneModelOnHistory(tuneDeps, baseForTune, runAt, { dateKey, guardRecords });
+      modelTuning = await tuneModelOnHistory(tuneDeps, baseForTune, runAt, { dateKey, guardRecords, preA: preAForTune, observedSeasons: seasonsSeenToday });
+      // v105: 確かめた(通った・取り消した)ら印を消す。確かめられなかった回(検証を見送った回など)は残し、次の ④-b で確かめる
+      if (upstashEnabled && aPending && modelTuning && modelTuning.aCheck && modelTuning.aCheck.checked === true) {
+        await upstashCmd(["DEL", A_PENDING_KEY]).catch((e) => warn("a_pending_del_failed", e));
+      }
+      if (modelTuning && modelTuning.aCheck) modelTuning.aCheck.method = aPending ? (aPending.method || null) : null;
+      // v105: 取り消しを保存できた回は、重みの変更履歴にも残す(画面の「AIが実際に学習して変更した内容」に出す)
+      const aRevertedSaved = !!(modelTuning && modelTuning.aCheck && modelTuning.aCheck.reverted && modelTuning.aCheck.saved === true);
+      if (upstashEnabled && aRevertedSaved && !modelTuning.adopted) {
+        try {
+          const ac = modelTuning.aCheck;
+          await upstashCmd(["RPUSH", "learn:weights:history", JSON.stringify({
+            date: dateKey, adopted: true, method: "corpus_check_revert",
+            oldWeights: baseForTune, newWeights: preAForTune,
+            oldLogLoss: ac.postLogLoss ?? null, newLogLoss: ac.preLogLoss ?? null, oldAccuracy: ac.accPostPct ?? null, newAccuracy: ac.accPrePct ?? null,
+            sampleSize: ac.n ?? null, holdout: true, source: "corpus", note: ac.reasonJa || null,
+          })]);
+          await upstashCmd(["LTRIM", "learn:weights:history", "-30", "-1"]);
+        } catch (e) { warn("a_revert_history_failed", e); }
+      }
       // ---- v102(B): 過去試合での採用を、重みの変更履歴にも残す ----
       //   これまで ④-b の採用は調整の履歴(learn:tuning:log)にしか残らず、画面の「AIが実際に学習して変更した内容」
       //   (learn:weights:history から作る)に出なかった。過去試合が主な教材になるので、同じ場所で見えるようにする。
@@ -3364,7 +3822,9 @@ async function runDailyLearning(deps) {
           const cvS = modelTuning.cv || null;
           await upstashCmd(["RPUSH", "learn:weights:history", JSON.stringify({
             date: dateKey, adopted: true, method: modelTuning.method || "corpus_cv",
-            oldWeights: baseForTune, newWeights: { ...baseForTune, ...modelTuning.newParams },
+            // v105: A の変更を取り消した回は、取り消したあとの重みが土台(新しい重みも、その土台から学んだもの)
+            oldWeights: baseForTune, newWeights: { ...((modelTuning.aCheck && modelTuning.aCheck.reverted && preAForTune) ? preAForTune : baseForTune), ...modelTuning.newParams },
+            ...((modelTuning.aCheck && modelTuning.aCheck.reverted) ? { aReverted: true, aCheckNote: modelTuning.aCheck.reasonJa || null } : {}),
             oldAccuracy: cvS ? (cvS.accBasePct ?? null) : ((modelTuning.oldEval && modelTuning.oldEval.accuracyPct) ?? null),
             newAccuracy: cvS ? (cvS.accCandPct ?? null) : ((modelTuning.newEval && modelTuning.newEval.accuracyPct) ?? null),
             oldLogLoss: cvS ? (cvS.baseLogLoss ?? null) : ((modelTuning.oldEval && modelTuning.oldEval.logLoss) ?? null),
@@ -3696,6 +4156,8 @@ async function runDailyLearning(deps) {
   // 「今日」だけでなく直近の傾向も分かるよう、learn:ownpred:recent(既に
   // failureReasonsを保持している解決済みレコード)から機械的に集計する。
   let topFailureReasonsRecent = [];
+  let diagnosisToday = null; // v105.1: 的中率の切り分け表(作れなかった回は null)
+  let corpusFreshnessToday = null; // v106: 学習の材料の鮮度(点検できなかった回は null)
   let topSuccessReasonsRecent = []; // 2026年8月: 最近うまくいっている判断基準
   let agendaToday = null; // ご指示⑩: AIが自分で決めた「次に学ぶテーマ」
   try {
@@ -3705,6 +4167,26 @@ async function runDailyLearning(deps) {
     const recentForFailures = await loadRecentRecordsOnce();
     topFailureReasonsRecent = summarizeFailureReasons(recentForFailures, 5);
     topSuccessReasonsRecent = summarizeSuccessReasons(recentForFailures, 5);
+    // ---- v105.1: 的中率の切り分け表(公開している予想・AIだけ・市場だけ × リーグの組・予想の向き・材料の欠け・重みの版) ----
+    //   記録にある値を数えるだけ(追加の読み出し・問い合わせはしない)。一覧を読めなかった回は作らない(「0件」と取り違えない)。
+    try {
+      diagnosisToday = recentRecordsReadFailed ? null : diagnosisTable.buildDiagnosis(recentForFailures, { nowMs: runAt.getTime() });
+    } catch (e) { warn("diagnosis_build_failed", e); diagnosisToday = null; }
+    // ---- v106: 自己点検「予想しているリーグの最近の試合が、学習の材料に入っているか」 ----
+    //   材料の中身(④-b が数えたもの)と、答え合わせ済みの記録を比べる。遅れている・入っていないリーグがあれば、痕跡にも残す
+    //   (2026-12-16: J1 の今季の試合が半年ぶん入っていなかったのに、どこにも出ていなかった)。
+    try {
+      if (!recentRecordsReadFailed && modelTuning && modelTuning.corpusByLeague) {
+        corpusFreshnessToday = sanityChecks.corpusFreshness(modelTuning.corpusByLeague, recentForFailures, { nowMs: runAt.getTime(), learnedIds: activeLeagueIds() });
+        if (corpusFreshnessToday.checked && (corpusFreshnessToday.stale.length || corpusFreshnessToday.missing.length)) {
+          warn(`corpus_stale_leagues:${[...corpusFreshnessToday.stale, ...corpusFreshnessToday.missing].map((x) => x.leagueId).slice(0, 12).join(",")}`);
+          // 利用者に見える記録(学習ダッシュボードの「本日の記録」)にも、リーグごとに1行残す。意味の説明は healthCheck.js の規則 corpusStale(影響あり)。
+          //   痕跡(warnings)は公開の画面に出ない。J1 のときのように、誰も気づかないまま何か月も続くのを防ぐ
+          for (const x of corpusFreshnessToday.stale.slice(0, 12)) errors.push(`corpus_stale_league:${x.leagueId}(${x.league || "-"}):lag=${x.lagDays}d:records=${x.recordsTo}:corpus=${x.corpusTo}`);
+          for (const x of corpusFreshnessToday.missing.slice(0, 12)) errors.push(`corpus_missing_league:${x.leagueId}(${x.league || "-"}):records=${x.recordsTo}`);
+        }
+      }
+    } catch (e) { warn("corpus_freshness_failed", e); corpusFreshnessToday = null; }
     // ---- 2026年8月・ご指示⑩: 次に何を学ぶかをAI自身が決める ----
     // 実測(どのクラブで外しているか・何が原因で外れているか)から優先順位つきの
     // 学習計画を作り、保存する。明日の収集(上の③-b)がこれを読んで実行する。
@@ -3850,6 +4332,8 @@ async function runDailyLearning(deps) {
     challenger: challengerToday,
     // v103 ★6: 直前版の差し替えの関門(状態と理由)・今日答え合わせした差し替え済みの試合の成否
     preKickPromotion: preKickGateToday,
+    // v103.1: 見出しの的中率(直近30日・直近1週間・引き分けの割合)の集計を保存できたか、と数字の要約
+    headline: headlineToday,
     // v79(案6): 「2つ目の意見」(API-Football予想)ブレンドの学習結果(実測のまま)
     apifbBlendFit: apifbBlendFitToday ? {
       adopted: !!apifbBlendFitToday.adopted, w: apifbBlendFitToday.w ?? 0,
@@ -3951,7 +4435,14 @@ async function runDailyLearning(deps) {
       leaguesInDataset: modelTuning.leaguesInDataset ?? null,
       droppedOldest: modelTuning.droppedOldest ?? null,
       learnedLeagueIds: activeLeagueIds(),
+      // v106: 学習の材料の中身(リーグごとの試合数・いちばん新しい試合の日・いちばん新しいシーズンの番号と、その試合数)
+      corpusByLeague: modelTuning.corpusByLeague ?? null,
+      // v105: A(自社の記録)が採用した変更の、過去試合での確認(取り消したか)・自前Elo と試合の事情の状態
+      aCheck: modelTuning.aCheck ?? null,
+      v105: modelTuning.v105 ?? null,
     } : null,
+    // v105: ④-b のあとの実行で、A の採用を次の学習に持ち越した回(持ち越さなかった回は null)
+    aDeferred: aDeferredToday,
     // 実行中の重複APIをどれだけ削れたか(実測)。データ量は減らしていない。
     apiRunMemo: {
       hits: runMemoHits, misses: runMemoMisses,
@@ -3965,6 +4456,10 @@ async function runDailyLearning(deps) {
     reflectionsSaved, // Layer4: 当たり/外れ問わず保存した振り返りの件数
     failureReasonsToday, // Failure Learning: 今日外れた予測それぞれの理由(配列)
     topFailureReasonsRecent, // Failure Learning: 直近の解決済み予測全体での頻出理由(頻度順)
+    // v105.1: 的中率の切り分け表(直近7日・30日・記録の全部)。下がった理由が AI か、試合の当てにくさ(市場も同じだけ外した)かを分ける
+    diagnosis: diagnosisToday,
+    // v106: 学習の材料の鮮度(予想しているリーグの最近の試合が、材料に入っているか。stale = 遅れているリーグ・missing = 入っていないリーグ)
+    corpusFreshness: corpusFreshnessToday,
     successReasonsToday, // 2026年8月: 今日当たった予測それぞれの理由(配列)
     topSuccessReasonsRecent, // 2026年8月: 最近うまくいっている判断基準(頻度順)
     profilesGenerated, // Layer2: 今日新しく生成した固定知識(クラブプロフィール)の件数
@@ -4027,6 +4522,22 @@ async function runDailyLearning(deps) {
     dynamicUniverse: dynamicUniverseToday,
     // v98: 主力評価点(squadRatingDiff)が両チームぶん揃って予想に使えた件数(特徴量⑤の検証材料)
     squadRatingUsedToday,
+    // v105.1: 順位・得点ランキングを引くリーグの決め方の内訳(今日の新しい予想)。differsFromLegacy = これまでの決め方(直近の1試合の大会)と違うリーグになった予想の数
+    leagueRule: leagueRuleToday,
+    // v105: 自前Elo・試合の事情が使えた予想の数と、表・目次の状態(どの夜の作り直しのものか・読めなかったか)
+    v105Context: {
+      ...v105UsedToday,
+      eloBuiltAt: v105StoreOnce && v105StoreOnce.elo ? (v105StoreOnce.elo.builtAt || null) : null,
+      eloThrough: v105StoreOnce && v105StoreOnce.elo ? (v105StoreOnce.elo.through || null) : null,
+      metaBuiltAt: v105StoreOnce && v105StoreOnce.meta ? (v105StoreOnce.meta.builtAt || null) : null,
+      enrichedRecords: v105EnrichedRecords,
+      standingsRedefined: v1051StandingsRedefined, // v105.1
+      lineup: { ...v105LineupToday, ...xiStats, embeddedLineupsUsed: v105EmbeddedLineupsUsed }, // v105 L/E/N
+      checks: v105ChecksToday, // v105 L/N: 答え合わせの集計(直近30日)を保存できたか
+      manager: managerStats, // v105 F: 監督の就任日が分かった数・問い合わせた数
+      readFailed: v105StoreOnce ? v105StoreOnce.readFailed : [],
+      invalid: v105StoreOnce ? v105StoreOnce.invalid : [],
+    },
     // ---- 2026年8月・「本当に毎日賢くなるAI」フェーズ ----
     // ご指示⑨: 今日答え合わせして市場別に採点できた件数(詳細は learn:accuracy:<date>)
     accuracyScoredToday: resolvedScoredToday.length,

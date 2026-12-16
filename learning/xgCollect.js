@@ -72,8 +72,10 @@ async function collectRecentXg(deps, opts) {
   const leagueIds = (opts && opts.leagueIds) || [];
   const dateStr = opts && opts.dateStr;
   const season = opts && opts.season;
+  // v105: リーグごとのシーズンの候補(前から試し、応答が空なら次)。無ければ season の1つだけ(これまでどおり)
+  const seasonsOf = (opts && typeof opts.seasonsOf === "function") ? opts.seasonsOf : null;
   const statsCap = (opts && opts.statsCap) || DEFAULT_STATS_CAP;
-  const out = { ran: false, leaguesChecked: 0, fixturesSeen: 0, statsFetched: 0, xgSaved: 0, alreadyHad: 0, noXgProvided: 0, errors: [], entriesTotal: null, reasonJa: null };
+  const out = { ran: false, leaguesChecked: 0, fixturesSeen: 0, statsFetched: 0, xgSaved: 0, alreadyHad: 0, noXgProvided: 0, seasonRetries: 0, errors: [], entriesTotal: null, reasonJa: null };
   if (!upstashSetJSON || !dateStr || !leagueIds.length) { out.reasonJa = "保存先または対象日がありません。"; return out; }
   const needed = leagueIds.length + statsCap;
   if (apiBudget && typeof apiBudget.canAfford === "function" && !apiBudget.canAfford(needed + 50)) {
@@ -102,7 +104,15 @@ async function collectRecentXg(deps, opts) {
   let statsBudget = statsCap;
   for (const lg of leagueIds) {
     try {
-      const fx = await callApiFootball("/fixtures", { league: lg, season, date: dateStr }, { jobCall: true });
+      // v105: 暦年のリーグの 1〜6月は候補が2つ以上(その日の試合はどれか1つのシーズンにしか無いので、空でない応答が答え)
+      const cands = seasonsOf ? (seasonsOf(lg) || []).filter((v) => Number.isFinite(Number(v))) : [];
+      const seasonList = cands.length ? cands : [season];
+      let fx = null;
+      for (let i = 0; i < seasonList.length; i++) {
+        if (i > 0) out.seasonRetries++;
+        fx = await callApiFootball("/fixtures", { league: lg, season: seasonList[i], date: dateStr }, { jobCall: true });
+        if (fx && Array.isArray(fx.response) && fx.response.length) break;
+      }
       out.leaguesChecked++;
       for (const f of (fx && fx.response) || []) {
         const st = f && f.fixture && f.fixture.status && f.fixture.status.short;
