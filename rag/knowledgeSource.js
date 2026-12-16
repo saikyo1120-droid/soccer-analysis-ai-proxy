@@ -135,6 +135,9 @@ function computeStreak(recentForm) {
   return count >= 2 ? { result: first, count } : null;
 }
 
+// v105: シーズンの数え方(直近の試合が言っているシーズンが決まりより新しければ、そちら = 暦年のリーグの 1〜6月)
+const { laterSeason, seasonFromFixtures } = require("../learning/seasonRule");
+
 function createKnowledgeSource({
   callApiFootball, resolveTeamId, guessSeason, getRecentFacts, getActiveKnowledge, setRelation,
   // 2026年8月・知識拡張フェーズで追加(すべて任意注入。未指定でも従来通り動く):
@@ -270,7 +273,7 @@ function createKnowledgeSource({
       try {
         const leagueId = inferLeagueIdFromFixtures(rawFixturesForLeagueId);
         if (leagueId) {
-          const season2 = guessSeason();
+          const season2 = laterSeason(guessSeason(), seasonFromFixtures(rawFixturesForLeagueId, leagueId), new Date()); // v105
           const standings = await fetchStandingsFeature(leagueId, season2, teamId, callApiFootball);
           if (standings && standings.position !== null && standings.position !== undefined) {
             result.standings = standings;
@@ -387,7 +390,10 @@ function createKnowledgeSource({
 
     if (needSet.has("injuries")) {
       try {
-        const data = await callApiFootball("/injuries", { team: teamId, season });
+        // v105: 直近の試合を取っていれば、そのリーグの今のシーズン(取っていなければ、これまでどおり)
+        const injLeagueId = (rawFixturesForLeagueId.length && typeof inferLeagueIdFromFixtures === "function") ? inferLeagueIdFromFixtures(rawFixturesForLeagueId) : null;
+        const injSeason = injLeagueId ? laterSeason(season, seasonFromFixtures(rawFixturesForLeagueId, injLeagueId), new Date()) : season;
+        const data = await callApiFootball("/injuries", { team: teamId, season: injSeason });
         result.injuries = summarizeInjuries(data.response, 8);
         result.fetchedTypes.push("injuries");
       } catch (e) { result.errors.push("injuries_failed"); }
