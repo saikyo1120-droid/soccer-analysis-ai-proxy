@@ -61,12 +61,25 @@ function compactPredictionEntry(p, opts) {
       expTotalGoals: p.content.expTotalGoals ?? null, over25Pct: p.content.over25Pct ?? null, bttsPct: p.content.bttsPct ?? null,
       topScorelines: p.content.topScorelines || null, styleJa: p.content.styleJa || null, calibrationNoteJa: p.content.calibrationNoteJa || null,
     } : null,
+    // v105 N: 得点しそうな選手(各チーム上位3人・1点以上取る確率)・先制点・前半/後半(予想と同じ期待得点から計算した記録の値)
+    scorers: p.scorers ? {
+      homeJa: (p.scorers.home || []).map((s) => `${s.name}(${s.pct}%)`).join("・") || null,
+      awayJa: (p.scorers.away || []).map((s) => `${s.name}(${s.pct}%)`).join("・") || null,
+      firstGoalPct: p.scorers.firstGoal || null,
+      halves: p.scorers.halves ? { firstHalfGoalPct: p.scorers.halves.firstGoalPct, secondHalfGoalPct: p.scorers.halves.secondGoalPct } : null,
+    } : null,
     resolved: p.resolved === true,
     correct: p.resolved ? p.correct : null,
     actualWinner: p.actualWinner || null,
     score: p.score || null,
   };
   if (full) {
+    // v105 L: 予想スタメン(直近の先発から欠場の選手を外したもの。名前は提供元の表記)と、答え合わせ(11人中◯人)
+    out.predictedLineup = p.lineup ? {
+      home: p.lineup.home ? { formation: p.lineup.home.formation, players: p.lineup.home.players.map((x) => x.name).filter(Boolean), basedOnDate: p.lineup.home.basedOn } : null,
+      away: p.lineup.away ? { formation: p.lineup.away.formation, players: p.lineup.away.players.map((x) => x.name).filter(Boolean), basedOnDate: p.lineup.away.basedOn } : null,
+      check: p.lineup.check || null, confirmed: p.lineup.confirmed || null,
+    } : null;
     out.basis = p.basis ? {
       factors: (p.basis.factors || []).map((f) => `${f.labelJa}(★${f.stars})`),
       usedJa: (p.basis.used || []).map((u) => u.labelJa),
@@ -87,6 +100,7 @@ function compactPredictionEntry(p, opts) {
     //   後ろの予想が切り落とされていた。ランクの実績は一覧の先頭(tiers.recordJa)に1回だけ載せ
     //   (「S 61件中46件的中(75.4%)」の形。1件ごとに同じ文を繰り返さない)、値の無い項目は省く。
     delete out.rankRecordJa;
+    delete out.scorers; // v105: 一覧では得点者の予想を載せない(1件あたりの長さを保つ。1試合を詳しく聞かれたときに載せる)
     if (out.content) { delete out.content.calibrationNoteJa; }
     if (out.marketImpliedPct && typeof out.marketImpliedPct === "object") { const m = { ...out.marketImpliedPct }; delete m.overroundPct; out.marketImpliedPct = m; }
     if (out.score && out.score.home === null && out.score.away === null) delete out.score;
@@ -105,6 +119,7 @@ function compactPredictionEntry(p, opts) {
 //        (同じ名前の別クラブを混ぜない)
 //     ③ IDが分からないとき … 名前の完全一致(アクセント記号・大文字小文字・FC/AC などの接頭辞の差は無視)
 const { foldDiacritics } = require("../learning/clubUniverse");
+const { countableFailureReasons } = require("../learning/predictionModel"); // v105.1: 外れた理由の数え方
 const CLUB_NAME_AFFIX_RE = /^(fc|cf|afc|sc|ac|as|ss|cd|ud|rc|rcd|sv|bk|fk|sk|if|ik|ca|club)$/;
 function clubNameKey(name) {
   return foldDiacritics(String(name || "")).toLowerCase().split(/[^a-z0-9]+/).filter((w) => w && !CLUB_NAME_AFFIX_RE.test(w)).join("");
@@ -213,7 +228,7 @@ function toolDefinitions(deps) {
   });
   if (d.getAccuracySummary) defs.push({
     name: "get_accuracy_summary",
-    description: "AI予想の的中率・技能スコア(LogLoss)・較正(自信のズレ)の実測(直近7日/30日、公式戦、リーグ別、学習済み/未学習、オッズあり/なし、自信ランク別(S/A/B/自信なし)の的中率、試合内容の予測の精度)。「どのくらい当たる?」「どのリーグが得意?」「Sランクはどれくらい当たる?」に使う。",
+    description: "AI予想の的中率・技能スコア(LogLoss)・較正(自信のズレ)の実測(直近7日/30日、公式戦、リーグ別、学習済み/未学習、オッズあり/なし、自信ランク別(S/A/B/自信なし)の的中率、試合内容の予測の精度)。「どのくらい当たる?」「どのリーグが得意?」「Sランクはどれくらい当たる?」に使う。全体の的中率を答えるときは、画面の見出しと同じ screenHeadline(直近30日・直近1週間・引き分けの割合)の数字を使う。",
     input_schema: { type: "object", properties: { league: { type: "string", description: "リーグ名で絞る(任意。部分一致)" } }, required: [] },
   });
   return defs;
@@ -372,7 +387,8 @@ async function runTool(name, inp, d) {
       confidencePct: r.finalProbs ? Math.round(((r.predictedWinner === "home" ? r.finalProbs.homeWin : r.predictedWinner === "away" ? r.finalProbs.awayWin : r.finalProbs.draw) || 0) * 100) : null,
       official: r.official !== false,
       learnedCompetition: r.learnedCompetition !== false,
-      reasonsJa: [...(Array.isArray(r.contextualFailureReasons) ? r.contextualFailureReasons : []), ...(Array.isArray(r.failureReasons) ? r.failureReasons : [])]
+      // v105.1: 古い数え方の「データ不足」(止まっているクラブElo・得点ランキングに該当なし、だけが理由)は出さない
+      reasonsJa: [...(Array.isArray(r.contextualFailureReasons) ? r.contextualFailureReasons : []), ...countableFailureReasons(r.failureReasons)]
         .filter((x) => x && x.labelJa).slice(0, 3).map((x) => `${x.labelJa}${x.detail || x.detailJa ? `(${x.detail || x.detailJa})` : ""}`),
     }));
     const total = pool.length;
@@ -400,7 +416,7 @@ async function runTool(name, inp, d) {
       } else out[key] = s[key].slice(0, key === "byLeague" ? 20 : 12);
     }
     if (inp.league && Array.isArray(out.byLeague) && !out.byLeague.length && !(Array.isArray(out.byLeague7Days) && out.byLeague7Days.length)) out.leagueNoteJa = `「${String(inp.league).slice(0, 40)}」に当たる大会の集計は、直近30日の記録にありません`;
-    return { ok: true, data: out, sourceJa: "日次レポート(learn:accuracy:<日付> の合算)と反省タブ(直近300件窓)の実測", summaryJa: "的中率の実測", summary: { kind: "accuracy_summary" } };
+    return { ok: true, data: out, sourceJa: "日次レポート(learn:accuracy:<日付> の合算)と、画面の見出しの集計(learn:headline・直近30日/直近1週間)の実測", summaryJa: "的中率の実測", summary: { kind: "accuracy_summary" } };
   }
   return { ok: false, reasonJa: `未知の道具です: ${name}` };
 }
