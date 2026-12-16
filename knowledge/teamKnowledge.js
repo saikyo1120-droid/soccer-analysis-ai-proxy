@@ -250,6 +250,18 @@ function createTeamKnowledge(deps) {
     return s && s.reliable ? s.avgRating : null;
   }
 
+  /**
+   * v105: 予想スタメン・先発11人の評価点・得点者の予想に使う、そのチームの選手索引の行。
+   *   squadRatingForFeature と同じ確かめ方: 同じ名前の別クラブの疑い・このチームIDで収集したと確かめられていないクラブは null(使わない)。
+   *   索引を読めていない日も null(「選手がいない」とは区別する)。
+   */
+  async function playersForTeam(teamId, nameHint) {
+    const club = await resolveTeam({ id: teamId, name: nameHint });
+    if (!club || club.idConflict || club.unverified) return null;
+    const { players, available } = playersOf(club.nameEn);
+    return available && Array.isArray(players) ? players : null;
+  }
+
   function dossierSummary(d) {
     if (!d || !d.sections) return null;
     const s = d.sections;
@@ -369,7 +381,7 @@ function createTeamKnowledge(deps) {
     };
   }
 
-  return { ensureMap, invalidate, resolveTeam, squadStrengthOf, squadRatingForFeature, knowledgeForFixture, snapshot, isStaticTeamSync, staticTeamIdOf, TEAM_MAP_KEY };
+  return { ensureMap, invalidate, resolveTeam, squadStrengthOf, squadRatingForFeature, playersForTeam, knowledgeForFixture, snapshot, isStaticTeamSync, staticTeamIdOf, TEAM_MAP_KEY };
 }
 
 module.exports = { createTeamKnowledge, squadStrengthFromPlayers, normalizeName, TEAM_MAP_KEY, SQUAD_TOP_N, SQUAD_MIN_RATED };
