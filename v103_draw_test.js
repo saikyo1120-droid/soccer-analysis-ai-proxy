@@ -484,10 +484,13 @@ function createMockRedis() {
   });
   await t("D3 交差検証の部品(corpusCvGateStep): 採用するならその候補、しないなら現行の重みで期待得点を出して引き分けの調整を学ぶ。エラーでも重みの判定は続く", () => {
     const src = fs.readFileSync(path.join(S, "learning", "modelTuning.js"), "utf8");
-    const i0 = src.indexOf("function corpusCvGateStep(a) {"), i1 = src.indexOf("\n}\n", i0);
+    // v106.1: 本体は corpusCvGateStepGen(途中で止められる計算)になった。corpusCvGateStep は、それを最後まで走らせるだけの薄い関数
+    const i0 = src.indexOf("function* corpusCvGateStepGen(a) {"), i1 = src.indexOf("\n}\n", i0);
+    assert.ok(i0 > 0, "corpusCvGateStepGen が見つからない");
+    assert.ok(/function corpusCvGateStep\(a\) \{\s*return breath\.runSync\(corpusCvGateStepGen\(a\)\);\s*\}/.test(src), "corpusCvGateStep が本体を最後まで走らせる形になっていない");
     const body = src.slice(i0, i1);
     assert.ok(/const wDraw = \{ \.\.\.candidateWeights \};\s*delete wDraw\.drawByLeague;/.test(body), "期待得点を出す重みから表を外していない");
-    assert.ok(/drawLeague\.fitDrawByLeague\(drawLeague\.compactRows\(res\.prepared, wDraw\)/.test(body));
+    assert.ok(/drawLeague\.fitDrawByLeagueGen\(drawLeague\.compactRows\(res\.prepared, wDraw\)/.test(body));
     assert.ok(/prevTable: drawLeague\.drawTableOf\(base\)/.test(body) && /guardRecords, guardWeights: wDraw/.test(body));
     assert.ok(/catch \(e\) \{\s*const prevT = drawLeague\.drawTableOf\(base\);/.test(body), "エラーのときに、いまの表を保つ処理が無い");
     assert.ok(/drawStep, ungated,/.test(body));

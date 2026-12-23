@@ -95,6 +95,8 @@ const { getAccuracyTrend, computeMarketProbs, oneX2ProbsOf } = require("./learni
 const { applyCalibration } = require("./learning/calibrationCorrection");
 const probCalibrationLib = require("./learning/probCalibration"); // v101 ★4: 最終確率の温度較正(開示用)
 const matchContentLib = require("./learning/matchContent"); // v104 J: 試合内容の予測(表示・開示・会話の道具)
+const goalsModelLib = require("./learning/goalsModel"); // v107: 総得点の見込みを、実際の得点から学ぶ(開示・直前版の差し替え)
+const noOddsWeightsLib = require("./learning/noOddsWeights"); // v107 案3: オッズの無い試合用の重み(開示)
 const confidenceTiersLib = require("./learning/confidenceTiers"); // v104.1 K: 確信ピック(自信ランクと実績)
 const { readManyJSON } = require("./learning/storeRead"); // v104.1: 日次レポートのモデル3つ+数字の裏取りを MGET 1回で読む
 const discussGrounding = require("./discuss/grounding"); // v104.1 M: 数字の裏取り(回答の数字を取得データと照合)
@@ -3427,6 +3429,20 @@ function buildScenarioFields(record) {
   if (!record || !Number.isFinite(record.homeLambda) || !Number.isFinite(record.awayLambda)) {
     return { scenarios: null, derived: null };
   }
+  // ---- v107: 試合内容を「総得点の見込みを合わせた分布」(または市場の総得点から逆算した分布)で出している記録 ----
+  //   スコアの可能性(上位5件)と派生指標も、その分布から作る(🧪 試合内容の見立ての行・予想スコアと、数字の出どころをそろえる)。
+  //   派生指標は、見立ての行と同じ値(record.content.shown)。それ以外の記録は、これまでどおり(下)。
+  if (matchContentLib.isLeveled(record.content)) {
+    const sp = record.content.sp, sh = record.content.shown;
+    const pctOf = (v) => (Number.isFinite(v) ? Math.round(v * 100) : null);
+    return {
+      scenarios: topScorelinesFrom(sp.lh, sp.la, 8, sp.rho, 5).map((s) => ({ scoreline: s.scoreline, pct: Math.round(s.p * 1000) / 10 })),
+      derived: [sh.btts, sh.ou25, sh.hcs, sh.acs, sh.exp].every((v) => Number.isFinite(v)) ? {
+        bttsPct: pctOf(sh.btts), over25Pct: pctOf(sh.ou25), homeCleanSheetPct: pctOf(sh.hcs), awayCleanSheetPct: pctOf(sh.acs),
+        expTotalGoals: Math.round(sh.exp * 100) / 100,
+      } : null,
+    };
+  }
   const rho = (record.weightsSnapshot && Number.isFinite(record.weightsSnapshot.rho))
     ? record.weightsSnapshot.rho : 0;
   const scenarios = topScorelinesFrom(record.homeLambda, record.awayLambda, 6, rho, 5)
@@ -3508,7 +3524,8 @@ function scorersViewOf(record) {
     firstGoal: sv.firstGoal && Number.isFinite(sv.firstGoal.homePct) ? { homePct: sv.firstGoal.homePct, awayPct: sv.firstGoal.awayPct, nonePct: sv.firstGoal.nonePct } : null,
     halves: sv.halves && Number.isFinite(sv.halves.firstGoalPct) ? { firstGoalPct: sv.halves.firstGoalPct, secondGoalPct: sv.halves.secondGoalPct, firstExp: sv.halves.firstExp, secondExp: sv.halves.secondExp } : null,
     // 期待得点の出どころ: final = 公開している勝敗確率と整合する版 / lambda = モデルの期待得点
-    src: sv.src === "final" ? "final" : "lambda",
+    //   v107: level = 総得点の見込みを実際の得点に合わせた版 / market = 市場の総得点のオッズから逆算した版
+    src: ["final", "level", "market"].includes(sv.src) ? sv.src : "lambda",
     check: sc ? {
       scored: sc.scorers && Array.isArray(sc.scorers.scored) ? sc.scorers.scored : null,
       top3: sc.scorers && (sc.scorers.top3 === 0 || sc.scorers.top3 === 1) ? sc.scorers.top3 : null,
@@ -3740,8 +3757,9 @@ function buildTiersPayload(tierModel) {
  */
 async function readDailyReportModels() {
   const todayKey = appDateKey();
-  const modelKeys = [probCalibrationLib.MODEL_KEY, matchContentLib.MODEL_KEY, confidenceTiersLib.MODEL_KEY];
-  const empty = { calibrationModel: null, contentModel: null, tierModel: null };
+  // v107: 総得点のモデル・オッズ無しの試合用の重みの状態も、同じ MGET で読む(往復は増やさない)
+  const modelKeys = [probCalibrationLib.MODEL_KEY, matchContentLib.MODEL_KEY, confidenceTiersLib.MODEL_KEY, goalsModelLib.MODEL_KEY, noOddsWeightsLib.STATE_KEY];
+  const empty = { calibrationModel: null, contentModel: null, tierModel: null, goalsModel: null, noOddsState: null };
   if (!UPSTASH_ENABLED) return { ...empty, grounding: intelligenceMetrics.groundingTrendFromValues(todayKey, { upstashEnabled: false }), readMode: "none" };
   const groundingKeys = intelligenceMetrics.groundingTrendKeys(todayKey);
   let r;
@@ -3756,6 +3774,8 @@ async function readDailyReportModels() {
     calibrationModel: failed ? null : (v[0] || null),
     contentModel: failed ? null : (v[1] || null),
     tierModel: failed ? null : (v[2] || null),
+    goalsModel: failed ? null : (v[3] || null),
+    noOddsState: failed ? null : (v[4] || null),
     grounding: intelligenceMetrics.groundingTrendFromValues(todayKey, { values: v.slice(modelKeys.length), readFailed: failed, firstError: r.firstError }),
     readMode: r.readMode || null, readFailed: failed,
   };
@@ -4845,9 +4865,10 @@ async function readPreKickPromotionState(nowMs) {
   if (preKickPromotionCache.at && nowMs - preKickPromotionCache.at < PREKICK_MODELS_TTL_MS) return preKickPromotionCache;
   // 読めなかった回は「閉じている」として扱う(朝の予想のまま=安全な側)。次の回にもう一度読む
   try {
-    const v = await upstashMGetJSONStrict([lineupWatchLib.GATE_KEY, probCalibrationLib.MODEL_KEY, "learn:calibration:map", confidenceTiersLib.MODEL_KEY, matchContentLib.MODEL_KEY]);
+    // v107: 総得点のモデル(learn:goals:model)も同じ1回の MGET で読む(差し替えた予想の試合内容・予想スコアを、朝の予想と同じ作り方にするため)
+    const v = await upstashMGetJSONStrict([lineupWatchLib.GATE_KEY, probCalibrationLib.MODEL_KEY, "learn:calibration:map", confidenceTiersLib.MODEL_KEY, matchContentLib.MODEL_KEY, goalsModelLib.MODEL_KEY]);
     preKickPromotionCache.gate = v[0] || null;
-    preKickPromotionCache.models = { calibrationModel: v[1] || null, calibrationMap: v[2] || null, tierModel: v[3] || null, contentModel: v[4] || null };
+    preKickPromotionCache.models = { calibrationModel: v[1] || null, calibrationMap: v[2] || null, tierModel: v[3] || null, contentModel: v[4] || null, goalsModel: v[5] || null };
     preKickPromotionCache.at = nowMs;
   } catch (e) {
     preKickPromotionCache.gate = null; preKickPromotionCache.models = null; preKickPromotionCache.at = 0;
@@ -11719,7 +11740,7 @@ async function handleHttpRequest(req, res) {
           //   (今日+その前の7日)を MGET 1回で読む(v104 までの GET 2回 → MGET 1回。往復は増やさない)
           //   想定外の例外でも日次レポート全体を落とさない(モデルは未取得・裏取りは「読めなかった」として返す)
           readDailyReportModels().catch((e) => ({
-            calibrationModel: null, contentModel: null, tierModel: null, readFailed: true,
+            calibrationModel: null, contentModel: null, tierModel: null, goalsModel: null, noOddsState: null, readFailed: true,
             grounding: { available: false, readFailed: true, reasonJa: `集計を読み出せませんでした(${String((e && e.message) || e).slice(0, 120)})。記録が無いという意味ではありません。` },
           })),
           // v103(同梱): 毎日の学習の入口が呼ばれた記録(LRANGE 1回)。読めなくても日次レポートは返す
@@ -11804,6 +11825,9 @@ async function handleHttpRequest(req, res) {
           firstRanAt: g.firstRanAt || g.ranAt || null,
           lastRanAt: g.ranAt || null,
           storeUsage: g.storeUsage || null,
+          // v106.1: 学習のあいだに、サーバーが他の返事を返せなかった最長の時間(段階別の実測。成長ログの eventLoop をそのまま出す)。
+          //   v106 までの記録には無い(null)。「学習中も画面が開けるか」を、外から数字で確かめるための欄
+          eventLoop: g.eventLoop || null,
           // v102: この処理(サーバー)のメモリの実測(学習の開始時・終わり。maxRssMb は起動してからの最大値)。
           //   過去試合によるモデル調整の中の段階ごとの実測は modelTuning.memory、余裕の確認は modelTuning.memoryCheck、安全弁の状態は modelTuning.crashGuard。
           processMemory: g.processMemory || null,
@@ -11840,6 +11864,22 @@ async function handleHttpRequest(req, res) {
             last7Days: (accuracyTrend && accuracyTrend.last7Days && accuracyTrend.last7Days.matchContent) || null,
             last30Days: (accuracyTrend && accuracyTrend.last30Days && accuracyTrend.last30Days.matchContent) || null,
             noteJa: "試合内容(合計得点の見込み・2.5点以上・両チーム得点・スコア上位)の予測。勝敗の予想(1X2)は変えず、公開中の勝敗確率と整合するスコア分布(整合版)が λ だけの分布より本当に良いときだけ表示を切り替えます(試合ごとの Brier 差の z 検定・100件以上)。2.5点以上/両チーム得点の確率は v101 と同じ関門つきの温度較正。",
+          },
+          // ---- v107: 総得点のモデル(実際の得点から学ぶ)と、オッズの応答に入っていた賭け式の実測 ----
+          //   model=保存してあるモデル(今夜の予想に使ったもの)、today=最新の学習での経過(前向きの検証・採否・表示の切り替えの判定)。
+          //   oddsMarkets=オッズを問い合わせた試合のうち、総得点(2.5点)・両チーム得点のオッズが取れた件数と、応答に入っていた賭け式の名前。
+          goalsModel: {
+            model: goalsModelLib.summarizeModel(reportModels.goalsModel || null),
+            today: g.goalsModel || null,
+            noteJa: "総得点の見込みを、答え合わせ済みの試合の実際の得点から毎晩学び直します。前向きの検証で、いまの作り方より統計的に良いと言えたときだけ採用し、試合内容(3点以上・両チーム得点・スコア)の表示は、実際のスコアに与えていた確率が良くなると確かめられたときだけ切り替えます。勝敗の予想(1X2)には使いません。",
+          },
+          oddsMarkets: g.oddsMarkets || null,
+          // ---- v107 案3: オッズの無い試合用の重み(過去試合で学んだ重みを、オッズの無い試合にだけ使うかの判定) ----
+          //   state=保存してある状態(次の予想が使うもの)、today=最新の学習での判定(比較の数字・理由・今日その重みで立てた予想の数)。
+          noOddsWeights: {
+            state: noOddsWeightsLib.summarizeState(reportModels.noOddsState || null),
+            today: g.noOddsWeights || null,
+            noteJa: "市場オッズの無い試合(自前モデルだけで予想する試合)には、過去試合で学んだ重みのほうが合う可能性があります。答え合わせ済みのオッズの無かった試合で、いま公開している作り方と同じ試合どうしで比べ、統計的に良いと言えたときだけ使います。リーグごとにも同じ比較を見て、過去試合で学んだ重みのほうが悪いリーグ(state.blockedLeagues)では使いません(安全弁。毎晩見直します)。オッズのある試合の予想は変えません。",
           },
           // ---- v104.1 K: 確信ピック(自信ランク S/A/B/自信なし と、その実績) ----
           //   model=いまの境と、今の境を過去に当てはめた実測(backtest)・刻印どおりの実績(forward)、

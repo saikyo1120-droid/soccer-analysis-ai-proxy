@@ -391,6 +391,9 @@ function extractFunction(html, name) {
     const jstToday = new Date(Date.now() + 9 * 3600000).toISOString().slice(0, 10);
     store.set("learn:growthlog:latest", JSON.stringify({ date: jstToday, ranAt: new Date().toISOString(), runsToday: 1, errors: [], warnings: { count: 0, items: [] },
       confidenceTiers: { fitted: true, saved: true, stampedToday: { S: 3, A: 9, B: 14, skip: 11, none: 6 }, decision: "kept_default", reasonJa: "既定のままにしました。" },
+      // v107: 今夜の学習の記録(総得点のモデル・オッズの賭け式の実測・オッズ無しの試合用の重みの判定)
+      goalsModel: { fitted: true, saved: true, adopted: true, chosen: "S", level: { use: true, changed: true } }, oddsMarkets: { responses: 40, withBookmakers: 33, withTotals: 31, withBtts: 30, betNamesTop: [{ name: "5:Goals Over/Under", n: 31 }] },
+      noOddsWeights: { evaluated: true, saved: true, adopted: true, usedToday: 3, altStampedToday: 5, blockedToday: 2 },
       universe: { coreClubsUpdated: 192, coreClubsPlanned: 192, skipped: [{ stage: "teamIdentity", reasonJa: "バイエルン・ミュンヘンの照合先が誤っていたため…照合し直しました。" }], errors: [], unresolvedClubs: [],
         identity: { checked: 190, verified: 188, healed: 1, cleared: 0, deferred: 0, suspectKept: 2 },
         identityFixes: [{ nameEn: "Bayern Munich", nameJa: "バイエルン・ミュンヘン", status: "healed", previousTeamId: 9001, previousApiName: "Bayern Munich W", teamId: 157, apiName: "Bayern München", evidenceJa: "提供元での登録名が「Bayern Munich W」でした", viaJa: "所属リーグの順位表(リーグID 78)" }],
@@ -406,11 +409,22 @@ function extractFunction(html, name) {
     store.set(`learn:intel:${jstToday}`, JSON.stringify(gRow(4, 10, 9, 3)));
     store.set(`learn:intel:${yKey}`, JSON.stringify(gRow(6, 20, 15, 2)));
     store.set(`learn:intel:${d9Key}`, JSON.stringify(gRow(50, 500, 100, 1)));
+    // v107: 総得点のモデル・オッズ無しの試合用の重みの状態(同じまとめ読みで読み、日次の報告の、それぞれの欄に入る)
+    store.set("learn:goals:model", JSON.stringify({ version: 1, fittedAt: "2026-12-23T19:20:00.000Z", records: 1234, adopted: true, chosen: "S", chosenLabelJa: "水準+傾き", coef: [0.19, -0.4], league: null, cv: { n: 900 }, gate: { passed: true }, reasonJa: "使います。", history: [] }));
+    store.set("learn:weights:noodds", JSON.stringify({ v: 1, evaluatedAt: "2026-12-23T19:40:00.000Z", adopted: true, since: "2026-12-22T19:40:00.000Z", weights: { homeBase: 1.3, ratingSensitivity: 0.4 }, weightsFrom: "2026-12-22T19:40:00.000Z",
+      gate: { n: 150 }, forward: null, blockedLeagues: [{ leagueId: 98, league: "J1 League", n: 14, gain: -0.09, z: -1.5 }], reasonJa: "使い続けます。", history: [] }));
     opLog.length = 0;
     const r = await get(`/api/learning/daily-report?d=${Date.now()}`);
     assert.strictEqual(r.status, 200, r.text.slice(0, 300));
     const b = JSON.parse(r.text);
     const opsFirst = opLog.slice();
+    // v107: それぞれの欄に、それぞれのキーの中身が入っている(取り違えていない)。重みの値そのものは、報告に出さない
+    assert.deepStrictEqual([b.goalsModel.model.available, b.goalsModel.model.adopted, b.goalsModel.model.chosen, b.goalsModel.model.records, b.goalsModel.model.coef], [true, true, "S", 1234, [0.19, -0.4]]);
+    assert.deepStrictEqual([b.noOddsWeights.state.available, b.noOddsWeights.state.adopted, b.noOddsWeights.state.keys, b.noOddsWeights.state.since], [true, true, 2, "2026-12-22T19:40:00.000Z"]);
+    assert.deepStrictEqual(b.noOddsWeights.state.blockedLeagues.map((l) => l.leagueId), [98]); assert.strictEqual(b.noOddsWeights.state.weights, undefined);
+    assert.ok(/安全弁/.test(b.noOddsWeights.noteJa) && /実際の得点/.test(b.goalsModel.noteJa));
+    // 今夜の学習の記録は、成長ログからそのまま(それぞれの欄へ)
+    assert.deepStrictEqual([b.goalsModel.today.level.use, b.oddsMarkets.withTotals, b.oddsMarkets.betNamesTop[0].name, b.noOddsWeights.today.usedToday, b.noOddsWeights.today.blockedToday], [true, 31, "5:Goals Over/Under", 3, 2]);
     assert.strictEqual(b.confidenceTiers.model.available, true); assert.deepStrictEqual(b.confidenceTiers.model.thresholds, { tS: 0.7, tA: 0.6, tSkip: 0.5 });
     assert.ok(/S: 自信70%以上/.test(b.confidenceTiers.model.thresholdsJa));
     assert.deepStrictEqual(b.confidenceTiers.today.stampedToday, { S: 3, A: 9, B: 14, skip: 11, none: 6 });
@@ -424,12 +438,13 @@ function extractFunction(html, name) {
     assert.deepStrictEqual([b.answerGrounding.last7Days.answers, b.answerGrounding.last7Days.groundedRatePct], [6, 75]);
     assert.strictEqual(b.answerGrounding.recordedDays, 2);
     assert.ok(/今日を含みません/.test(b.answerGrounding.noteJa));
-    // 往復: モデル3つ(較正・試合内容・自信ランク)と裏取り8日ぶんは MGET 1回。モデルを GET で1つずつ読まない
+    // 往復: モデル(較正・試合内容・自信ランク。v107 で、総得点のモデルとオッズ無しの試合用の重みの状態を同じ1回に足した)と裏取り8日ぶんは MGET 1回。モデルを GET で1つずつ読まない
     const PC = require(path.join(__dirname, "learning/probCalibration.js")); const MC = require(path.join(__dirname, "learning/matchContent.js"));
-    const modelKeys = [PC.MODEL_KEY, MC.MODEL_KEY, T.MODEL_KEY];
+    const GM = require(path.join(__dirname, "learning/goalsModel.js")); const NOW = require(path.join(__dirname, "learning/noOddsWeights.js"));
+    const modelKeys = [PC.MODEL_KEY, MC.MODEL_KEY, T.MODEL_KEY, GM.MODEL_KEY, NOW.STATE_KEY];
     const bundled = opsFirst.filter((o) => o.op === "MGET" && modelKeys.every((k) => o.keys.includes(k)));
-    assert.strictEqual(bundled.length, 1, "モデル3つをまとめた MGET が1回でない: " + bundled.length);
-    assert.strictEqual(bundled[0].keys.length, 3 + 8, "MGET のキー数(モデル3+裏取り8日): " + bundled[0].keys.length);
+    assert.strictEqual(bundled.length, 1, "モデルをまとめた MGET が1回でない: " + bundled.length);
+    assert.strictEqual(bundled[0].keys.length, 5 + 8, "MGET のキー数(モデル5+裏取り8日): " + bundled[0].keys.length);
     assert.strictEqual(bundled[0].keys.filter((k) => /^learn:intel:\d{4}-\d{2}-\d{2}$/.test(k)).length, 8);
     assert.strictEqual(opsFirst.filter((o) => o.op === "GET" && modelKeys.includes(o.keys[0])).length, 0, "モデルを GET で個別に読んでいる");
     assert.strictEqual(opsFirst.filter((o) => (o.op === "GET" || o.op === "MGET") && o.keys.some((k) => /^learn:intel:\d{4}-/.test(k))).length, 1, "裏取りの集計を2回以上読んでいる");
@@ -440,6 +455,12 @@ function extractFunction(html, name) {
     store.set("learn:growthlog:latest", JSON.stringify({ date: jstToday, ranAt: new Date().toISOString(), errors: [] })); store.delete(T.MODEL_KEY); V97.clearCache();
     const b2 = JSON.parse((await get(`/api/learning/daily-report?d=${Date.now() + 1}`)).text);
     assert.strictEqual(b2.confidenceTiers.model.available, false); assert.strictEqual(b2.confidenceTiers.today, null); assert.strictEqual(b2.updates.universeIdentity, null); assert.deepStrictEqual(b2.updates.universeIdentityFixes, []);
+    // v107 の項目: 成長ログに無いものは null(作らない)。保存してあるモデル・状態は、そのまま出る
+    assert.deepStrictEqual([b2.goalsModel.today, b2.noOddsWeights.today, b2.oddsMarkets], [null, null, null]); assert.strictEqual(b2.goalsModel.model.chosen, "S");
+    store.delete("learn:goals:model"); store.delete("learn:weights:noodds"); V97.clearCache();
+    const b3 = JSON.parse((await get(`/api/learning/daily-report?d=${Date.now() + 5}`)).text);
+    assert.deepStrictEqual([b3.goalsModel.model.available, b3.goalsModel.model.adopted, b3.noOddsWeights.state.available, b3.noOddsWeights.state.adopted], [false, false, false, false]);
+    assert.ok(/learn:goals:model/.test(b3.goalsModel.model.reasonJa) && /learn:weights:noodds/.test(b3.noOddsWeights.state.reasonJa));
     store.set(T.MODEL_KEY, JSON.stringify(TIER_MODEL));
   });
 
