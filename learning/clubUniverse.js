@@ -378,6 +378,11 @@ function searchVariantsOf(club) {
     .sort((a, b) => b.length - a.length);
   if (words[0]) push(words[0]);
   if (raw.includes("-")) push(raw.replace(/-/g, ""));
+  // v107: 2番めに特徴的な単語も、枠(3つ)が余っていれば候補にする。
+  //   本番の実測(12/23): 「Viktoria Plzen」が照合できないままだった。提供元の表記に "Viktoria" が入っていないと、
+  //   フルネームでも、いちばん長い単語("Viktoria")でも見つからない("Plzen" なら部分一致する)。
+  //   採用するかどうかは、これまでどおり名前の証拠と国で決める(pickBestTeamMatch)。前の候補で見つかったクラブには使われない。
+  if (words[1]) push(words[1]);
   return out.slice(0, 3); // 1クラブあたりの再試行を上限3回に制限(予算保護)
 }
 
@@ -541,9 +546,13 @@ function womensCompetitionName(name) {
     || /\bwsl\b|\bnwsl\b|damallsvenskan|elitettan|toppserien|kvindeliga|\bwe league\b|nadeshiko|\bw[- ]league\b|\bd1 arkema\b/i.test(folded)
     || /^liga f$/i.test(folded);
 }
+// v107: 直近試合の大会の国のうち、国をまたぐ大会(欧州カップ・クラブの親善試合など)に提供元が付けている名前。国の比較には使わない
+const NON_COUNTRY_LEAGUE_AREAS = new Set(["world", "europe", "asia", "africa", "oceania", "southamerica", "northamerica", "northcentralamerica", "international"]);
 function assessTeamIdentity(club, teamId, fixtures) {
   const tid = Number(teamId);
   let apiName = null, withLeague = 0, womens = 0, inStaticLeague = 0, withLeagueId = 0;
+  let countryOk = 0, countryOther = 0; // v107: 直近試合の国内大会の国が、このクラブの国と 一致した数 / 別の国だった数
+  const otherCountries = [];
   const womensLeagues = [];
   for (const f of Array.isArray(fixtures) ? fixtures : []) {
     const t = f && f.teams;
@@ -557,6 +566,11 @@ function assessTeamIdentity(club, teamId, fixtures) {
     if (lg && Number.isFinite(Number(lg.id)) && lg.id !== null) {
       withLeagueId++;
       if (club && club.leagueId && Number(lg.id) === Number(club.leagueId)) inStaticLeague++;
+    }
+    if (lg && typeof lg.country === "string" && lg.country && !NON_COUNTRY_LEAGUE_AREAS.has(normalizeTeamName(lg.country))) {
+      const cs = countryScoreOf(club, lg.country);
+      if (cs === 2) countryOk++;
+      else if (cs === 0) { countryOther++; if (!otherCountries.includes(lg.country)) otherCountries.push(String(lg.country)); }
     }
   }
   const out = { apiName, checkedFixtures: withLeague, womensFixtures: womens, wrong: false, suspect: false, kind: null, evidenceJa: null };
@@ -590,6 +604,18 @@ function assessTeamIdentity(club, teamId, fixtures) {
       const ev = `提供元での登録名が「${apiName}」で、このクラブの名前(${names.join(" / ")})と共通する語がありません`;
       if (!out.suspect) { out.suspect = true; out.kind = "name_mismatch"; out.evidenceJa = ev; }
       else { out.kind = "league_absent+name_mismatch"; out.evidenceJa = `${out.evidenceJa}。${ev}`; }
+      // ---- v107(本番の実測 12/23): 名前が合わないうえ、直近の国内大会がすべて別の国なら、取り違えと判断して照合し直す ----
+      //   固定名簿の「LASK」(オーストリア)に、名前の検索で先に並んだ「Slask Wroclaw」(ポーランド)の番号が保存されたままだった。
+      //   名前だけの疑い(弱い証拠)は、所属リーグが設定されていないクラブでは直す手がかりが無く、「疑いあり」のまま残っていた。
+      //   名前に共通する語が1つも無く、かつ、直近試合の国内大会が3試合以上すべて別の国(このクラブの国の大会は1つも無い)なら、
+      //   2つの独立した証拠がそろうので、強い証拠として扱う(名前の検索からやり直す。候補は、これまでどおり国と名前で選び、直近試合で確かめる)。
+      //   国が分からない(対応表に無い)クラブ・国をまたぐ大会だけのクラブは、これまでどおり「疑いあり」のまま開示する。
+      //   証拠の文(evidenceJa)は、名前の食い違いの文のまま(画面の4言語の訳がある形)。国の内訳は countryEvidence に数字で残す。
+      if (countryOther >= 3 && countryOk === 0) {
+        out.wrong = true; out.suspect = false; out.kind = "name_country_mismatch";
+        out.evidenceJa = ev;
+        out.countryEvidence = { fixturesInOtherCountries: countryOther, fixturesInOwnCountry: countryOk, countries: otherCountries.slice(0, 3) };
+      }
     }
   }
   return out;

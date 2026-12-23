@@ -38,8 +38,10 @@ const {
   predictOutcomeV2, computeMatchProbabilitiesRaw, applyMarketBlend, applySecondOpinionBlend,
   fitWeightsGradientDescent, computeNegativeLogLikelihood, isSaneWeights, blendProbs, baselineProbsOf,
   effectiveWeightsFor, stripWeightsExtras, isValidDrawTable,
+  fitWeightsGradientDescentGen, // v106.1: 合間に画面への返事をはさめる本体
 } = require("./predictionModel");
 const { pairedStats } = require("./cvGate");
+const breath = require("./breath"); // v106.1: 重い計算の合間に画面への返事をはさむ道具(計算の中身は変えない)
 const { morningViewOf } = require("./lineupWatch");
 
 const CHALLENGER_KEY = "learn:weights:challenger";
@@ -414,6 +416,10 @@ function weightMoves(champion, challenger, limit) {
  * @returns {{ok:boolean, weights?:object, anchor?:object, detail:object}}
  */
 function learnNightly(a) {
+  return breath.runSync(learnNightlyGen(a));
+}
+/** v106.1: learnNightly の本体(重みの学習の切れ目をつなぐ。計算の中身・順番は同じ) */
+function* learnNightlyGen(a) {
   const o = optionsFromEnv(a && a.opts);
   const own = usableOwn(a && a.ownRecords);
   const champion = { ...EXTENDED_DEFAULT_WEIGHTS, ...((a && a.champion) || {}) };
@@ -455,7 +461,7 @@ function learnNightly(a) {
   detail.championLoss = r4(computeNegativeLogLikelihood(own, champion, nllOpts));
   // 引く力は fitWeightsGradientDescent の中で陰的に掛ける(強さによらず安定・材料の無い重みは動かさない)。
   //   上の penaltyOf は、成長ログに「どれだけ離れたか」を残すためだけに使う。
-  const fitted = fitWeightsGradientDescent(own, start, {
+  const fitted = yield* fitWeightsGradientDescentGen(own, start, {
     iterations: o.iterations,
     ...(o.l2 > 0 ? { pull: { strength: o.l2, anchorOf } } : {}),
     ...(nllOpts || {}),
@@ -486,16 +492,19 @@ function learnNightly(a) {
   let mb = { w: null, samples: 0 }, ab = { w: null, samples: 0 };
   let blendBasis = "kept";
   if (older.length >= 30 && newer.length >= o.minBlendSamples) {
-    const fittedOlder = fitWeightsGradientDescent(older, start, {
+    const fittedOlder = yield* fitWeightsGradientDescentGen(older, start, {
       iterations: o.iterations,
       ...(o.l2 > 0 ? { pull: { strength: o.l2, anchorOf } } : {}),
       ...(nllOpts || {}),
     });
     if (fittedOlder) {
       const wOlder = withDrawTable({ ...fittedOlder });
+      yield; // 切れ目
       mb = bestMarketBlend(newer, wOlder, o.minBlendSamples);
+      yield; // 切れ目
       const mbUse = mb.w !== null ? mb.w : (fin(start.marketBlend) ? start.marketBlend : 0);
       ab = bestApifbBlend(newer, wOlder, mbUse, o.minBlendSamples);
+      yield; // 切れ目
       blendBasis = "holdout";
     }
   }
@@ -646,11 +655,11 @@ async function runNightly(deps, ctx) {
     const startMeta = bornNow
       ? { v: 1, gen: nowIso, bornFromVersion: championVersion, nights: 0, updatedAt: nowIso, bornReason: chalWasBroken ? "reset_invalid" : formChanged ? "champion_form_changed" : "first" }
       : { ...meta };
-    const fit = learnNightly({
+    const fit = await breath.runAsync(learnNightlyGen({
       ownRecords: recent, start: bornNow ? champion : chal, champion,
       corpus: c.corpus || null, anchorPrev: startMeta.anchor || null,
       drawTable: c.drawTable, sampleWeightOf: c.sampleWeightOf, opts: c.opts,
-    });
+    }));
     learned = fit.detail;
     const nextMeta = { ...startMeta, updatedAt: nowIso, nights: (startMeta.nights || 0) + (fit.ok ? 1 : 0) };
     if (fit.anchor && Object.keys(fit.anchor).length) nextMeta.anchor = Object.fromEntries(Object.entries(fit.anchor).map(([k, v]) => [k, r5(v)]));
@@ -702,5 +711,5 @@ async function readPromotions(deps, limit) {
 module.exports = {
   CHALLENGER_KEY, PROMOTIONS_KEY, PROMOTIONS_KEEP, DEFAULTS, optionsFromEnv,
   computePipeline, sameModel, metaOf, entryFor, championRawProbsOf, scoreDuel, duelStats, publicDuel, decidePromotion,
-  bestMarketBlend, bestApifbBlend, weightMoves, MOVE_LABELS_JA, learnNightly, runNightly, readPromotions,
+  bestMarketBlend, bestApifbBlend, weightMoves, MOVE_LABELS_JA, learnNightly, learnNightlyGen, runNightly, readPromotions,
 };

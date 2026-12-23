@@ -288,7 +288,7 @@ function scoreResolvedPreKick(record) {
  *   同じ試合で直前版が2回更新されても、朝の版は朝のまま)。
  *   record.marketImplied・odds・features・weightsSnapshot は変えない(市場ブレンドの学習・重みの学習の材料は朝のまま)。
  * @param {object} record learn:ownpred:<id>(preKick を書き込んだあとの形)
- * @param {{nowMs:number, calibrationModel?:object, calibrationMap?:object, tierModel?:object, contentModel?:object}} ctx
+ * @param {{nowMs:number, calibrationModel?:object, calibrationMap?:object, tierModel?:object, contentModel?:object, goalsModel?:object}} ctx
  * @returns {object|null} 差し替えた記録(新しいオブジェクト)
  * ========================================================================== */
 function applyPromotion(record, ctx) {
@@ -345,8 +345,14 @@ function applyPromotion(record, ctx) {
   out.predictedScoreline = mostLikelyScoreline(pkLam.home, pkLam.away, 6, undefined, out.predictedWinner);
   if (record.content) {
     try {
-      const rebuilt = matchContent.buildMatchContent({ homeLambda: pkLam.home, awayLambda: pkLam.away, finalProbs, rho, model: c.contentModel || null });
-      if (rebuilt) out.content = rebuilt;
+      // v107: 朝の予想と同じ材料(総得点のモデル・その試合の特徴量・総得点のオッズ)を渡す。表示が「総得点の見込みを合わせた分布」
+      //   (または市場の総得点から逆算した分布)になる試合では、予想スコアも、その分布の中で直前版の勝敗と合うスコアの最頻値にする
+      const rebuilt = matchContent.buildMatchContent({
+        homeLambda: pkLam.home, awayLambda: pkLam.away, finalProbs, rho, model: c.contentModel || null,
+        goals: c.goalsModel || null, features: record.features, supplied: record.supplied, leagueId: record.leagueId,
+        marketTotals: record.oddsTotals || null, predictedWinner: out.predictedWinner,
+      });
+      if (rebuilt) { out.content = rebuilt; if (rebuilt.psl) out.predictedScoreline = rebuilt.psl; }
     } catch (e) { issues.push("content_rebuild_failed"); } // 作り直せなければ朝の見立てのまま
   }
   // 自信ランクを、直前版の自信で付け直す(ランク別の成績は、付け直したランクで採点される)

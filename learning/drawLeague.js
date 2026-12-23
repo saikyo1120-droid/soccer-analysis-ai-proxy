@@ -37,6 +37,7 @@ const {
   isValidDrawTable, drawTableOf, effectiveWeightsFor, DRAW_RHO_OFFSET_MAX, DRAW_BAND_MIN, DRAW_BAND_MAX,
 } = require("./predictionModel");
 const { timeBlocks, pairedStats } = require("./cvGate");
+const breath = require("./breath"); // v106.1: 重い計算の合間に画面への返事をはさむ道具(計算の中身は変えない)
 
 const DEFAULTS = {
   folds: 5,
@@ -112,9 +113,14 @@ function compactRows(prepared, weights) {
  *   元の関数(computeMatchProbabilitiesRaw)と同じ値になることを v103_draw_test.js が乱数で確かめる。
  */
 function prepare(rows) {
+  return breath.runSync(prepareGen(rows));
+}
+/** v106.1: prepare の本体(1024行ごとに切れ目。中身は同じ) */
+function* prepareGen(rows) {
   const n = rows.n;
   const H = new Float64Array(n), D = new Float64Array(n), A = new Float64Array(n), Q = new Float64Array(n);
   for (let i = 0; i < n; i++) {
+    if ((i & 1023) === 1023) yield; // 切れ目(1行ぶんが終わったところ)
     if (!rows.ok[i]) continue;
     const lam = rows.lamH[i], mu = rows.lamA[i];
     const p = computeMatchProbabilitiesRaw(lam, mu, undefined, 0);
@@ -158,8 +164,13 @@ function pickAt(rows, i, band) {
  * @returns {{groups:Object, rhoOffset:number[], band:number[], stats:Array}|null} 群を作れなければ null
  */
 function fitOnRange(rows, pre, end, baseRho, baseBand, o) {
+  return breath.runSync(fitOnRangeGen(rows, pre, end, baseRho, baseBand, o));
+}
+/** v106.1: fitOnRange の本体(行のかたまりごとに切れ目。中身は同じ) */
+function* fitOnRangeGen(rows, pre, end, baseRho, baseBand, o) {
   const tallies = new Map(); // 大会の番号 → { n, draws, pred }
   for (let i = 0; i < end; i++) {
+    if ((i & 4095) === 4095) yield; // 切れ目(1行ぶんが終わったところ)
     if (!rows.ok[i]) continue;
     const id = rows.league[i];
     if (!(id > 0)) continue;
@@ -188,6 +199,7 @@ function fitOnRange(rows, pre, end, baseRho, baseBand, o) {
   const baseHit = [0, 0, 0];
   const cnt = [0, 0, 0], drawsAct = [0, 0, 0], predSum = [0, 0, 0];
   for (let i = 0; i < end; i++) {
+    if ((i & 511) === 511) yield; // 切れ目(1行ぶんが終わったところ。この行は候補の数だけ計算するので、間隔を短くする)
     if (!rows.ok[i]) continue;
     const g = groups[String(rows.league[i])];
     if (g === undefined) continue;
@@ -242,6 +254,10 @@ function zOut(z) { return z === null ? null : (Number.isFinite(z) ? r2(z) : (z >
  * 前向きの交差検証(ρ のずれ・引き分け帯のそれぞれ)。
  */
 function crossValidateDraw(rows, pre, baseRho, baseBand, o) {
+  return breath.runSync(crossValidateDrawGen(rows, pre, baseRho, baseBand, o));
+}
+/** v106.1: crossValidateDraw の本体(時期ごとの学習の切れ目をつなぎ、検証の行 1024件ごとにも切れ目。中身は同じ) */
+function* crossValidateDrawGen(rows, pre, baseRho, baseBand, o) {
   const blocks = timeBlocks(rows.n, o.folds);
   const dRho = [], dHit = [];
   let baseNll = 0, candNll = 0, baseHits = 0, candHits = 0, nEval = 0;
@@ -253,11 +269,12 @@ function crossValidateDraw(rows, pre, baseRho, baseBand, o) {
     for (let i = 0; i < bs; i++) if (rows.ok[i]) trainN++;
     for (let i = bs; i < be; i++) if (rows.ok[i]) validN++;
     if (trainN < o.minTrain || validN < o.minValid) { perFold.push({ fold: f, skipped: true, train: trainN, valid: validN }); continue; }
-    const fit = fitOnRange(rows, pre, bs, baseRho, baseBand, o);
+    const fit = yield* fitOnRangeGen(rows, pre, bs, baseRho, baseBand, o);
     const rhoCand = !!(fit && fit.rhoOffset.some((x) => x !== 0));
     const bandCand = !!(fit && fit.band.some((x) => x !== baseBand));
     let fRho = 0, fHit = 0;
     for (let i = bs; i < be; i++) {
+      if ((i & 1023) === 1023) yield; // 切れ目(1行ぶんが終わったところ)
       if (!rows.ok[i]) continue;
       const g = fit ? fit.groups[String(rows.league[i])] : undefined;
       const lb = -Math.log(Math.max(P_FLOOR, pActualAt(rows, pre, i, baseRho)));
@@ -358,6 +375,10 @@ function sameTable(a, b, threshold) {
  *   fittedTable: 関門に関わらず、今夜の全件で決めた表(挑戦者モデル用。作れなければ undefined)
  */
 function fitDrawByLeague(rows, a) {
+  return breath.runSync(fitDrawByLeagueGen(rows, a));
+}
+/** v106.1: fitDrawByLeague の本体(下ごしらえ・交差検証・全件の学習の切れ目をつなぐ。中身は同じ) */
+function* fitDrawByLeagueGen(rows, a) {
   const o = optionsOf(a && a.opts);
   const baseRho = fin(a && a.baseRho) ? a.baseRho : 0;
   const baseBand = fin(a && a.baseBand) ? a.baseBand : 0.15;
@@ -368,9 +389,9 @@ function fitDrawByLeague(rows, a) {
   if (!o.enabled) {
     return { ran: false, change: prev ? "keep" : "none", table: prev, reasonJa: "リーグ群別の引き分けの調整の学習は、設定(DRAW_BY_LEAGUE=0)で止めてあります。" };
   }
-  const pre = prepare(rows);
-  const cv = crossValidateDraw(rows, pre, baseRho, baseBand, o);
-  const full = fitOnRange(rows, pre, rows.n, baseRho, baseBand, o);
+  const pre = yield* prepareGen(rows);
+  const cv = yield* crossValidateDrawGen(rows, pre, baseRho, baseBand, o);
+  const full = yield* fitOnRangeGen(rows, pre, rows.n, baseRho, baseBand, o);
   if (!full) {
     return {
       ran: true, change: prev ? "remove" : "none", table: null, cv: { rho: publicCv(cv.rho), band: publicCv(cv.band), perFold: cv.perFold }, groups: [],
@@ -454,5 +475,6 @@ function summarize(step) {
 module.exports = {
   DEFAULTS, GROUP_LABELS_JA, optionsOf,
   compactRows, prepare, pActualAt, pDrawAt, pickAt, fitOnRange, crossValidateDraw, ownGuard, sameTable, fitDrawByLeague, summarize,
+  prepareGen, fitOnRangeGen, crossValidateDrawGen, fitDrawByLeagueGen, // v106.1: 合間に返事をはさめる本体
   drawTableOf,
 };

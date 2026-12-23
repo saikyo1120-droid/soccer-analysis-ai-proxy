@@ -175,6 +175,8 @@ function pct(a, b) { return b > 0 ? Math.round((a / b) * 1000) / 10 : null; }
  * 自動QAを作る。
  * すべての依存は呼び出し側から渡す(このファイル単体でテストできるようにするため)。
  */
+const breath = require("./breath"); // v106.1: 重い照合の合間に、画面への返事をはさむ道具(結果は変えない)
+
 function createAutoQA(deps) {
   const {
     upstashEnabled, upstashCmd, upstashGetJSON, upstashSetJSON,
@@ -371,7 +373,13 @@ function createAutoQA(deps) {
     for (const q of FIXED_QUESTIONS) {
       try {
         if (q.kind === "player") {
-          const hit = rows.find((r) => playerNameMatches(r[C.name], q.match));
+          // v106.1: 索引(約1万行)を先頭から順に照合する。256行ごとに切れ目を置き、合間に画面への返事をはさめるようにした
+          //   (見つける選手・順番は rows.find と同じ = 最初に一致した行)
+          let hit = null;
+          for (let ri = 0; ri < rows.length; ri++) {
+            if ((ri & 255) === 255) await breath.breathe();
+            if (playerNameMatches(rows[ri][C.name], q.match)) { hit = rows[ri]; break; }
+          }
           if (!hit) {
             push(q, { canAnswer: false, facts: [], aiWordsJa: null,
               reasonJa: idxAvailable

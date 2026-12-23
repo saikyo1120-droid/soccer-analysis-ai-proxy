@@ -37,6 +37,7 @@
 // 埋めるのが目的で、学習データはおよそ5,700件→9,000件超になる。
 const contextFeatures = require("./contextFeatures"); // v105 F: 休養日数・欧州カップ戦・終盤の争い・ダービー(本番の予想と同じ関数)
 const ownElo = require("./ownElo"); // v105 G: 試合前の自前Elo の取り出し(preOf)
+const breath = require("./breath"); // v106.1: 重い計算の合間に画面への返事をはさむ道具(計算の中身は変えない)
 const DEFAULT_BACKFILL_LEAGUES = [
   { id: 39, nameJa: "プレミアリーグ" },
   { id: 140, nameJa: "ラ・リーガ" },
@@ -378,7 +379,13 @@ async function backfillSeasons(deps, opts) {
     seen.add(m.id);
     unique.push(m);
   }
-  unique.sort((a, b) => new Date(a.date) - new Date(b.date));
+  // v106.1: 並べ替えのあいだ、サーバーが返事できなかった(約4万試合で、比べるたびに日付の文字列を2つ読み直していた = 約130万回。
+  //   模擬世界・全速で約0.3秒、CPU 0.5個ぶんで約0.8秒。3日に1回の取り直しの日)。日付は1試合につき1回だけ読んで、数値で覚えておく。
+  //   比べる値(new Date(日付) を数値にしたもの)も、比べ方(引き算)も、並べ替えの手順(同じ並び・同じ件数から始める)も同じなので、
+  //   結果の並びは以前と完全に同じ(v106_1_test.js が、以前の書き方と並びが一致することを確かめる)。
+  const keyed = unique.map((m) => ({ m, t: new Date(m.date).getTime() }));
+  keyed.sort((a, b) => a.t - b.t);
+  for (let i = 0; i < keyed.length; i++) unique[i] = keyed[i].m;
 
   // v102: 上限を超えて古い試合を切り捨てたときは、黙って捨てずに件数を返す
   const dropped = Math.max(0, unique.length - MAX_STORED_MATCHES);
@@ -420,6 +427,10 @@ const FATIGUE_WINDOW_MS = 7 * 24 * 60 * 60 * 1000; // 本番の computeFatigueFe
 const H2H_KEEP = 10;                   // 本番の /fixtures/headtohead?last=10 と同じ
 const DOMESTIC_TABLE_FRESH_MS = 45 * 24 * 60 * 60 * 1000; // カップ戦で国内リーグの表を使えるのは、最後の国内リーグ戦から45日以内
 function buildTrainingRows(matches, window, opts) {
+  return breath.runSync(buildTrainingRowsGen(matches, window, opts));
+}
+/** v106.1: buildTrainingRows の本体(256試合ごとに切れ目。行の作り方・順番は同じ) */
+function* buildTrainingRowsGen(matches, window, opts) {
   const W = window || 10;
   // v105: 自前Elo(試合前の値)・ダービーの組・リーグごとの1シーズンの試合数(渡されなければ、その項目は null = 特徴量 0)
   const o = opts || {};
@@ -482,7 +493,9 @@ function buildTrainingRows(matches, window, opts) {
     };
   };
 
+  let seen = 0; // 切れ目を置く間隔を数えるだけ(計算には使わない)
   for (const m of matches) {
+    if ((++seen & 255) === 0) yield; // 切れ目(1試合ぶんの行を作り、履歴に反映し終えたところ)
     const kickoffMs = Date.parse(m.date);
     const hCtx = statsOf(m.homeId, true, kickoffMs, m);
     const aCtx = statsOf(m.awayId, false, kickoffMs, m);
@@ -759,7 +772,7 @@ function buildTeamNamesById(matches) {
 module.exports = {
   DEFAULT_BACKFILL_LEAGUES, BACKFILL_KEY, BACKFILL_META_KEY, MAX_STORED_MATCHES, ROWS_VERSION, buildTeamNamesById,
   BACKFILL_SHARD_SIZE, BACKFILL_MAX_SHARDS, backfillShardKey,
-  fetchSeason, backfillSeasons, buildTrainingRows, timeDecayWeight,
+  fetchSeason, backfillSeasons, buildTrainingRows, buildTrainingRowsGen, timeDecayWeight,
   saveDataset, loadDataset,
   // v102 ★2: 学習リーグの拡張(照合・有効化・シーズンの数え方)
   CORE_LEAGUE_IDS, VERIFY_LEAGUE_IDS, CALENDAR_YEAR_LEAGUE_IDS, LEAGUE_CHECK_KEY, LEAGUE_CHECK_TTL_MS, LEAGUE_CHECK_NOTFOUND_TTL_MS, SEASON_MATCH_ESTIMATE,

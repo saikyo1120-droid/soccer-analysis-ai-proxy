@@ -31,6 +31,8 @@
  */
 "use strict";
 
+const breath = require("./breath"); // v106.1: 重い計算の合間に画面への返事をはさむ道具(計算の中身は変えない)
+
 const DEFAULT_GATE = { minN: 100, minGain: 0.001, minZ: 1.64, accTolPt: 0.5 };
 
 /** n 件を、順番を保ったまま k 個の連続したかたまりに分ける。戻り値は [start, end)(end は含まない)の配列 */
@@ -120,6 +122,14 @@ function decideCvGate(stats, opts) {
  *             foldsWithCandidate, positiveFolds }}
  */
 function crossValidate(records, opts) {
+  return breath.runSync(crossValidateGen(records, opts));
+}
+/**
+ * v106.1: crossValidate の本体。検証の行 256件ごとに切れ目(yield)がある。計算の中身・順番は以前の crossValidate と同じ。
+ *   procedure が function* の呼び出し結果(途中で止められる計算)を返したときは、その中の切れ目もつなぐ(yield*)。
+ *   ふつうの値(重み・null)を返す procedure は、これまでどおりそのまま使う。
+ */
+function* crossValidateGen(records, opts) {
   const o = opts || {};
   const list = Array.isArray(records) ? records : [];
   const k = Math.max(2, Math.floor(o.folds || 5));
@@ -146,9 +156,15 @@ function crossValidate(records, opts) {
     }
     if (typeof o.prepareFold === "function") o.prepareFold(info, train, valid);
     let cand = null, procError = null;
-    try { cand = o.procedure(train, info) || null; } catch (e) { cand = null; procError = String((e && e.message) || e).slice(0, 120); }
+    try {
+      let made = o.procedure(train, info);
+      if (breath.isRunnable(made)) made = yield* made; // v106.1: 途中で止められる計算なら、その切れ目をつなぐ
+      cand = made || null;
+    } catch (e) { cand = null; procError = String((e && e.message) || e).slice(0, 120); }
     let fSum = 0, fBase = 0, fCand = 0;
+    let seen = 0;
     for (const r of valid) {
+      if ((++seen & 255) === 0) yield; // 切れ目(1件ぶんの採点が終わったところ)
       const b = baseLossOf(r);
       const c = cand ? o.lossOf(r, cand) : b; // 候補を作れなかった折は「現行のまま」= 差0(改善を水増ししない)
       if (!b || !c || !Number.isFinite(b.nll) || !Number.isFinite(c.nll)) continue;
@@ -216,4 +232,4 @@ function summarizeCv(cv, decision) {
   };
 }
 
-module.exports = { DEFAULT_GATE, timeBlocks, pairedStats, decideCvGate, crossValidate, summarizeCv };
+module.exports = { DEFAULT_GATE, timeBlocks, pairedStats, decideCvGate, crossValidate, crossValidateGen, summarizeCv };

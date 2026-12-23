@@ -28,6 +28,8 @@
  *     Elo を計算しただけでは、予想は1ビットも変わらない。
  */
 
+const breath = require("./breath"); // v106.1: 重い計算の合間に画面への返事をはさむ道具(計算の中身は変えない)
+
 const ELO_KEY = "learn:ownelo";
 const ELO_VERSION = 1;
 const DEFAULTS = Object.freeze({
@@ -179,6 +181,10 @@ function runElo(matches, params, opts) {
  * @returns {{params, brier, n, grid: Array<{k,hfa,regress,brier,n}>}}
  */
 function chooseParams(matches, opts) {
+  return breath.runSync(chooseParamsGen(matches, opts));
+}
+/** v106.1: chooseParams の本体(候補1つを採点するごとに切れ目。候補・順番・選び方は同じ) */
+function* chooseParamsGen(matches, opts) {
   const o = opts || {};
   const prepared = prepareMatches(matches);
   const total = prepared.length;
@@ -192,6 +198,7 @@ function chooseParams(matches, opts) {
     const row = { k, hfa, regress, brier: brier === null ? null : Math.round(brier * 100000) / 100000, n: run.score.n };
     grid.push(row);
     if (brier !== null && (!best || brier < best.brier - 1e-12)) best = { params: { k, hfa, regress }, brier, n: run.score.n };
+    yield; // 切れ目(候補1つぶんの採点が終わったところ)
   }
   return {
     params: best ? best.params : { k: DEFAULTS.k, hfa: DEFAULTS.hfa, regress: DEFAULTS.regress },
@@ -243,5 +250,5 @@ function eloForPrediction(table, teamId, kickoffMs, opts) {
 
 module.exports = {
   ELO_KEY, ELO_VERSION, DEFAULTS, GRID, SELECT_FRACTION, BURN_IN_FRACTION,
-  expectedHome, goalDiffMultiplier, prepareMatches, runElo, chooseParams, buildTable, eloForPrediction, packPre, preOf, PRE_BASE,
+  expectedHome, goalDiffMultiplier, prepareMatches, runElo, chooseParams, chooseParamsGen, buildTable, eloForPrediction, packPre, preOf, PRE_BASE,
 };

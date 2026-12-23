@@ -25,6 +25,8 @@ const {
   effectiveWeightsFor, // v103 ★5
 } = require("./predictionModel");
 
+const breath = require("./breath"); // v106.1: 重い計算の合間に画面への返事をはさむ道具(計算の中身は変えない)
+
 const OUTCOMES = ["home", "draw", "away"];
 
 /** 1試合ぶんの予測を、評価に必要な形でまとめて返す */
@@ -58,9 +60,14 @@ function predictRow(row, weights) {
  * すべて「実際に起きたこと」との突き合わせで、推測値は一切含まない。
  */
 function evaluate(rows, weights) {
+  return breath.runSync(evaluateGen(rows, weights));
+}
+/** v106.1: evaluate の本体。128試合ごとに切れ目(yield)がある。計算の中身・順番は以前の evaluate と同じ */
+function* evaluateGen(rows, weights) {
   if (!rows || !rows.length) {
     return { measurable: false, reasonJa: "評価できる過去試合がありません。" };
   }
+  let seen = 0; // 切れ目を置く間隔を数えるだけ(計算には使わない)
   let n = 0;
   let correct = 0;
   let logLoss = 0;
@@ -73,6 +80,7 @@ function evaluate(rows, weights) {
   const EPS = 1e-12;
 
   for (const r of rows) {
+    if ((++seen & 127) === 0) yield; // 切れ目(1試合ぶんの採点が終わったところ)
     if (!r || !r.actualWinner) continue;
     const pred = predictRow(r, weights);
     n++;
@@ -234,9 +242,15 @@ function formatComparisonJa(comparison) {
  * 試合の難易度のばらつきに影響されずに差を検出できる。
  */
 function perMatchLosses(rows, weights) {
+  return breath.runSync(perMatchLossesGen(rows, weights));
+}
+/** v106.1: perMatchLosses の本体(128試合ごとに切れ目。中身は同じ) */
+function* perMatchLossesGen(rows, weights) {
   const EPS = 1e-12;
   const out = [];
+  let seen = 0; // 切れ目を置く間隔を数えるだけ
   for (const r of rows || []) {
+    if ((++seen & 127) === 0) yield; // 切れ目(1試合ぶんの採点が終わったところ)
     if (!r || !r.actualWinner) continue;
     const pred = predictRow(r, weights);
     let brier = 0;
@@ -287,6 +301,10 @@ function pairedDifference(oldLosses, newLosses, key) {
 
 /** リーグごとに評価を分けて返す。 */
 function evaluateByLeague(rows, weights, leagueNames) {
+  return breath.runSync(evaluateByLeagueGen(rows, weights, leagueNames));
+}
+/** v106.1: evaluateByLeague の本体(リーグごとの採点の切れ目をつなぐ。中身は同じ) */
+function* evaluateByLeagueGen(rows, weights, leagueNames) {
   const byLeague = new Map();
   for (const r of rows || []) {
     const id = r.leagueId ?? 0;
@@ -295,7 +313,7 @@ function evaluateByLeague(rows, weights, leagueNames) {
   }
   const out = [];
   for (const [leagueId, list] of byLeague) {
-    const ev = evaluate(list, weights);
+    const ev = yield* evaluateGen(list, weights);
     out.push({
       leagueId,
       leagueJa: (leagueNames && leagueNames[leagueId]) || `リーグ${leagueId}`,
@@ -311,8 +329,12 @@ function evaluateByLeague(rows, weights, leagueNames) {
  * 悪化しているリーグには、原因分析のための実測値(試合数・引き分け率・平均得点)を添える。
  */
 function consistencyReport(testRows, oldWeights, newWeights, leagueNames) {
-  const oldByLeague = evaluateByLeague(testRows, oldWeights, leagueNames);
-  const newByLeague = evaluateByLeague(testRows, newWeights, leagueNames);
+  return breath.runSync(consistencyReportGen(testRows, oldWeights, newWeights, leagueNames));
+}
+/** v106.1: consistencyReport の本体(中で呼ぶ採点の切れ目をつなぐ。中身は同じ) */
+function* consistencyReportGen(testRows, oldWeights, newWeights, leagueNames) {
+  const oldByLeague = yield* evaluateByLeagueGen(testRows, oldWeights, leagueNames);
+  const newByLeague = yield* evaluateByLeagueGen(testRows, newWeights, leagueNames);
   const newMap = new Map(newByLeague.map((x) => [x.leagueId, x]));
 
   const leagues = [];
@@ -320,8 +342,8 @@ function consistencyReport(testRows, oldWeights, newWeights, leagueNames) {
     const nv = newMap.get(o.leagueId);
     if (!nv || !o.measurable || !nv.measurable) continue;
     const rowsOfLeague = testRows.filter((r) => (r.leagueId ?? 0) === o.leagueId);
-    const oldL = perMatchLosses(rowsOfLeague, oldWeights);
-    const newL = perMatchLosses(rowsOfLeague, newWeights);
+    const oldL = yield* perMatchLossesGen(rowsOfLeague, oldWeights);
+    const newL = yield* perMatchLossesGen(rowsOfLeague, newWeights);
     const pairedLogLoss = pairedDifference(oldL, newL, "logLoss");
     const pairedBrier = pairedDifference(oldL, newL, "brier");
 
@@ -351,8 +373,8 @@ function consistencyReport(testRows, oldWeights, newWeights, leagueNames) {
   const sigWorse = measurable.filter((l) => l.significantlyWorse);
 
   // 全体(全リーグまとめて)の対応のある検定
-  const overallOld = perMatchLosses(testRows, oldWeights);
-  const overallNew = perMatchLosses(testRows, newWeights);
+  const overallOld = yield* perMatchLossesGen(testRows, oldWeights);
+  const overallNew = yield* perMatchLossesGen(testRows, newWeights);
   const overallLogLoss = pairedDifference(overallOld, overallNew, "logLoss");
   const overallBrier = pairedDifference(overallOld, overallNew, "brier");
 
@@ -565,5 +587,6 @@ module.exports = {
   SECONDARY_GATES, secondaryGains,
   METRIC_SPEC, predictRow, evaluate, compare, shouldAdopt, formatComparisonJa, splitByTime,
   perMatchLosses, pairedDifference, evaluateByLeague, consistencyReport, buildCauseHint,
+  evaluateGen, perMatchLossesGen, evaluateByLeagueGen, consistencyReportGen, // v106.1: 合間に返事をはさめる本体
   shouldAdoptWithConsistency, formatLeagueTableJa,
 };

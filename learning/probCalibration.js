@@ -143,7 +143,12 @@ function samplesFromRecords(records) {
     const probs = rawProbsOf(r);
     if (!probs) continue;
     const ts = Date.parse(r.resolvedAt || r.kickoff || r.loggedAt || "") || 0;
-    out[regimeOf(r)].push({ probs, actual: r.actualWinner, ts });
+    const regime = regimeOf(r);
+    // v107 案3: オッズの無い試合を「過去試合で学んだ重み」で予想した記録(record.noOdds.used)は、別の作り方の確率で、較正も掛けていない。
+    //   「オッズなし(自前モデル単独)」の温度は、いまの重みの確率で学ぶものなので、材料に入れない
+    //   (直前版に差し替えて「オッズあり」になった記録は、市場と合成した確率なので、これまでどおり入れる)。
+    if (regime === "noOdds" && r.noOdds && r.noOdds.used === true) continue;
+    out[regime].push({ probs, actual: r.actualWinner, ts });
   }
   for (const k of REGIMES) out[k].sort((a, b) => a.ts - b.ts);
   return out;

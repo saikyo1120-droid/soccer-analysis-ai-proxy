@@ -21,6 +21,9 @@
  * 採用するゲートを通す(dailyJob.js側で既存のグリッドサーチと同じ安全策を適用)。
  */
 
+// v106.1: 重い計算の合間に画面への返事をはさむ道具(計算の中身は変えない。learning/breath.js)
+const breath = require("./breath");
+
 // v63: 1チームの1試合期待得点として現実的な範囲。プロサッカーでこの外側の値が
 //   起こることは事実上なく、外れた値は「モデルが表現できる範囲の外」を意味する。
 const LAMBDA_MIN = 0.2;
@@ -869,14 +872,28 @@ function backtestAccuracyV2(records, weights) {
 // データの信頼度)つきの加重平均になる。信頼度の高いデータで行った予測の
 // 結果ほど強く学習し、古い・信頼度の低いデータでの予測は学習への影響を
 // 弱める。opts無しの呼び出しは従来と完全に同じ動作(既存テストを壊さない)。
-function computeNegativeLogLikelihood(records, weights, opts) {
+// v106.1: 行のかたまりごとに進められる形にした(1行ぶんの計算も、足していく順番も、以前と同じ = 答えは1ビットも変わらない)。
+//   computeNegativeLogLikelihood     … 全部の行を一度に計算する(これまでと同じ)
+//   computeNegativeLogLikelihoodGen  … NLL_CHUNK 行ごとに切れ目(yield)を置く。重みの学習が、合間に画面への返事をはさめるようにするため
+const NLL_CHUNK = 2048;
+function nllBegin(records, weights, opts) {
   const usable = (records || []).filter((r) => r && r.actualWinner && r.features);
   if (!usable.length) return null;
-  const weightOf = opts && typeof opts.sampleWeightOf === "function" ? opts.sampleWeightOf : null;
-  const drawTable = drawTableOf(weights); // v103 ★5: 表があるときだけ、記録の大会で ρ を引く
-  let total = 0;
-  let totalWeight = 0;
-  for (const r of usable) {
+  return {
+    usable,
+    weightOf: opts && typeof opts.sampleWeightOf === "function" ? opts.sampleWeightOf : null,
+    drawTable: drawTableOf(weights), // v103 ★5: 表があるときだけ、記録の大会で ρ を引く
+    total: 0,
+    totalWeight: 0,
+  };
+}
+/** st.usable の from 番目から to 番目の手前までを、合計(st.total・st.totalWeight)に足す */
+function nllAdd(st, weights, from, to) {
+  const usable = st.usable, weightOf = st.weightOf, drawTable = st.drawTable;
+  let total = st.total;
+  let totalWeight = st.totalWeight;
+  for (let i = from; i < to; i++) {
+    const r = usable[i];
     // v102: 期待得点は速い計算で求める(predictOutcomeV2 と同じ値。v102_speed_identity_test.js で固定)
     const lam = lambdaPairFast(r.features, weights);
     const homeLambda = lam.homeLambda, awayLambda = lam.awayLambda;
@@ -897,7 +914,24 @@ function computeNegativeLogLikelihood(records, weights, opts) {
     total += -Math.log(pClamped) * swSafe;
     totalWeight += swSafe;
   }
-  return totalWeight > 0 ? total / totalWeight : null;
+  st.total = total;
+  st.totalWeight = totalWeight;
+}
+function computeNegativeLogLikelihood(records, weights, opts) {
+  const st = nllBegin(records, weights, opts);
+  if (!st) return null;
+  nllAdd(st, weights, 0, st.usable.length);
+  return st.totalWeight > 0 ? st.total / st.totalWeight : null;
+}
+function* computeNegativeLogLikelihoodGen(records, weights, opts) {
+  const st = nllBegin(records, weights, opts);
+  if (!st) return null;
+  const n = st.usable.length;
+  for (let from = 0; from < n; from += NLL_CHUNK) {
+    nllAdd(st, weights, from, Math.min(n, from + NLL_CHUNK));
+    yield; // 切れ目(かたまり1つぶんを足し終えたところ)
+  }
+  return st.totalWeight > 0 ? st.total / st.totalWeight : null;
 }
 
 // ---- 2026年8月・「本当に毎日賢くなるAI」フェーズ(ご指示⑧) ----
@@ -908,11 +942,15 @@ function computeNegativeLogLikelihood(records, weights, opts) {
 // 負の値=外した方が良い=有害(過学習など)。ゼロ重みの特徴量は「未学習」。
 // すべて実データ(検証済み予測)に対する実測で、推測は入らない。
 function computeFeatureEffectiveness(records, weights, opts) {
+  return breath.runSync(computeFeatureEffectivenessGen(records, weights, opts));
+}
+/** v106.1: computeFeatureEffectiveness の本体(損失の計算のかたまりごとに切れ目がある。中身は同じ) */
+function* computeFeatureEffectivenessGen(records, weights, opts) {
   const usable = (records || []).filter((r) => r && r.actualWinner && r.features);
   if (usable.length < 5) {
     return { measurable: false, sampleSize: usable.length, reasonJa: `検証済みの予測が${usable.length}件しかないため、特徴量ごとの有効性はまだ測定できません(5件以上で測定します)。`, features: [] };
   }
-  const base = computeNegativeLogLikelihood(usable, weights, opts);
+  const base = yield* computeNegativeLogLikelihoodGen(usable, weights, opts);
   if (base === null) return { measurable: false, sampleSize: usable.length, reasonJa: "損失を計算できませんでした。", features: [] };
   const features = [];
   for (const [fKey, wKey] of Object.entries(FEATURE_WEIGHT_MAP)) {
@@ -922,7 +960,7 @@ function computeFeatureEffectiveness(records, weights, opts) {
       continue;
     }
     const ablated = { ...weights, [wKey]: 0 };
-    const without = computeNegativeLogLikelihood(usable, ablated, opts);
+    const without = yield* computeNegativeLogLikelihoodGen(usable, ablated, opts);
     const contribution = without === null ? null : Math.round((without - base) * 10000) / 10000;
     features.push({
       key: fKey, labelJa: FEATURE_LABELS_JA[fKey],
@@ -1034,6 +1072,14 @@ const LEARNABLE_KEYS = [
 // 損失(NLL)がどう変化するかを直接測るシンプルな方法(データ件数が少ない
 // うちはこれで十分堅牢に動く。TensorFlow等の外部ライブラリは使わない)。
 function fitWeightsGradientDescent(records, initialWeights, opts) {
+  return breath.runSync(fitWeightsGradientDescentGen(records, initialWeights, opts));
+}
+/**
+ * v106.1: fitWeightsGradientDescent の本体。損失の計算のかたまり(NLL_CHUNK 行)ごとに切れ目がある。
+ *   計算の中身・順番は以前の fitWeightsGradientDescent と同じ(答えは1ビットも変わらない)。
+ *   学習の中では breath.runAsync(…Gen(…)) か、ほかの function* の中の yield* で使う(合間に画面への返事をはさめる)。
+ */
+function* fitWeightsGradientDescentGen(records, initialWeights, opts) {
   const usable = (records || []).filter((r) => r && r.actualWinner && r.features);
   if (usable.length < 5) return null; // データが少なすぎる場合は学習を試みない(過学習防止)
 
@@ -1062,12 +1108,12 @@ function fitWeightsGradientDescent(records, initialWeights, opts) {
   const pullS = pull ? (2 * lr * pull.strength) / (1 + 2 * lr * pull.strength) : 0;
 
   for (let iter = 0; iter < iterations; iter++) {
-    const baseLoss = computeNegativeLogLikelihood(usable, weights, nllOpts);
+    const baseLoss = yield* computeNegativeLogLikelihoodGen(usable, weights, nllOpts);
     if (baseLoss === null) break;
     const grad = {};
     for (const k of keys) {
       const bumped = { ...weights, [k]: weights[k] + epsilon };
-      const bumpedLoss = computeNegativeLogLikelihood(usable, bumped, nllOpts);
+      const bumpedLoss = yield* computeNegativeLogLikelihoodGen(usable, bumped, nllOpts);
       grad[k] = bumpedLoss === null ? 0 : (bumpedLoss - baseLoss) / epsilon;
     }
     const next = { ...weights };
@@ -2046,6 +2092,7 @@ module.exports = {
   computeFactorImportance,
   backtestAccuracyV2,
   computeNegativeLogLikelihood,
+  computeNegativeLogLikelihoodGen, fitWeightsGradientDescentGen, computeFeatureEffectivenessGen, NLL_CHUNK, // v106.1: 合間に返事をはさめる本体
   computeFeatureEffectiveness,
   buildAblationCandidates,
   fitWeightsGradientDescent,

@@ -29,6 +29,8 @@
  *   勾配学習と自前記録の学習が、実測でどれだけ信頼するかを決める。
  */
 
+const breath = require("./breath"); // v106.1: 重い計算の合間に画面への返事をはさむ道具(計算の中身は変えない)
+
 const RATINGS_KEY = "learn:ratings:v1";
 /**
  * v60「地力ランキングの信頼性」(本番実測での欠陥への根治)
@@ -120,6 +122,13 @@ const XI_DEFAULT = 0.0065;
  *    検証で勝てなければこのモードは使われず、従来と完全に同一。
  */
 function fitTeamRatings(rows, opts) {
+  return breath.runSync(fitTeamRatingsGen(rows, opts));
+}
+/**
+ * v106.1: fitTeamRatings の本体。試合 2048件ごとに切れ目(yield)がある。計算の中身・順番は以前の fitTeamRatings と同じ
+ *   (答えは1ビットも変わらない)。学習の中では breath.runAsync(…Gen(…)) か yield* で使う(合間に画面への返事をはさめる)。
+ */
+function* fitTeamRatingsGen(rows, opts) {
   const o = opts || {};
   const usable = (rows || []).filter((r) => r
     && Number.isFinite(r.homeId) && Number.isFinite(r.awayId)
@@ -190,11 +199,13 @@ function fitTeamRatings(rows, opts) {
   }
   let wLgRef = null; // 収縮の基準となる標準的なリーグの重み(中央値・初回反復で決める)
 
+  let seen = 0; // v106.1: 切れ目を置く間隔を数えるだけ(計算には使わない)
   for (let iter = 0; iter < iterations; iter++) {
     const gAtt = new Map(), gDef = new Map(), wTeam = new Map();
     const gOff = new Map(), wLeague = new Map(); // v87①: リーグ別の勾配と重み合計
     let gMu = 0, gHome = 0, totalW = 0;
     for (const r of train) {
+      if ((++seen & 2047) === 0) yield; // 切れ目(1試合ぶんを足し終えたところ)
       const w = wOf(r);
       totalW += w;
       // v87.1: 下限未満のリーグ(offに無い)はリーグ不明と同じ扱い=全体値のみに寄与
@@ -331,5 +342,5 @@ function expGoalsFromRatings(ratings, homeId, awayId, leagueId) {
 
 module.exports = {
   RATINGS_KEY, MIN_MATCHES_FOR_RATING, CORE_MAX_ITERATIONS, RATING_SUM_CENTER,
-  extractRatedCore, fitTeamRatings, expGoalsFromRatings, XI_DEFAULT,
+  extractRatedCore, fitTeamRatings, fitTeamRatingsGen, expGoalsFromRatings, XI_DEFAULT,
 };

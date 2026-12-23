@@ -235,15 +235,23 @@ function scorePrediction(record) {
   const score = record.actualScore;
   const actuals = score ? outcomesFromScore(score.home, score.away) : null;
   if (actuals) {
-    out.markets.btts = binaryScore(probs.btts, actuals.btts);
-    out.markets.over25 = binaryScore(probs.over25, actuals.over25);
+    // ---- v107: 試合内容を「総得点の見込みを合わせた分布」(または市場の総得点から逆算した分布)で出していた記録 ----
+    //   両チーム得点・3点以上・スコア上位3は、画面に出していた値(record.content.shown)で採点する(採点 = 出した数字)。
+    //   それ以外の記録(v106 までの記録・切り替えの関門が閉じている間の記録)は、これまでどおり素の期待得点から。
+    const leveled = matchContent.isLeveled(record.content) && Number.isFinite(record.content.shown.btts) && Number.isFinite(record.content.shown.ou25)
+      ? record.content.shown : null;
+    out.markets.btts = binaryScore(leveled ? leveled.btts : probs.btts, actuals.btts);
+    out.markets.over25 = binaryScore(leveled ? leveled.ou25 : probs.over25, actuals.over25);
+    if (leveled) out.marketsSource = record.content.disp; // "level" / "market"(素の期待得点から採点した記録には付けない)
     // 最終スコアの一致(最も難しい市場。参考値として記録)
     if (record.predictedScoreline) {
       const actualSl = `${score.home}-${score.away}`;
       // ご指示⑥(Top3): 予測時と同じポアソン格子から上位3スコアを再導出し、
       // 実スコアがその中に入っていたかを採点する(1X2のTop3は3クラスで
       // 必ず100%になるため、意味のあるスコア市場で測る。冒頭コメント参照)。
-      const top3 = topScorelines(record.homeLambda, record.awayLambda, 3);
+      const top3 = (leveled && Array.isArray(leveled.top) && leveled.top.length >= 3)
+        ? leveled.top.slice(0, 3).map((t) => ({ scoreline: t.s }))
+        : topScorelines(record.homeLambda, record.awayLambda, 3);
       out.markets.scoreline = {
         hit: record.predictedScoreline === actualSl,
         predicted: record.predictedScoreline,

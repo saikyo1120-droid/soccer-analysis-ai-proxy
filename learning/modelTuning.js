@@ -26,9 +26,10 @@
 const {
   evaluate, compare, shouldAdopt, splitByTime, formatComparisonJa,
   consistencyReport, shouldAdoptWithConsistency, formatLeagueTableJa,
+  evaluateGen, consistencyReportGen, // v106.1: 合間に画面への返事をはさめる本体
 } = require("./modelBacktest");
 const {
-  backfillSeasons, buildTrainingRows, saveDataset, loadDataset, DEFAULT_BACKFILL_LEAGUES, ROWS_VERSION, buildTeamNamesById,
+  backfillSeasons, buildTrainingRows, buildTrainingRowsGen, saveDataset, loadDataset, DEFAULT_BACKFILL_LEAGUES, ROWS_VERSION, buildTeamNamesById,
   ensureLeagueChecks, summarizeLeagueChecks, seasonsForLeague, activateFromMeta, // v102 ★2: リーグの照合・有効化・リーグ別のシーズン
 } = require("./historicalBackfill");
 const { noteVia } = require("./warnings"); // v92: 黙って続行した失敗の痕跡(deps.noteWarning があれば記録)
@@ -36,22 +37,25 @@ const ownElo = require("./ownElo"); // v105 G: 自前Elo(過去試合から計�
 const contextFeatures = require("./contextFeatures"); // v105 F: 試合の事情(休養日数・欧州カップ戦・終盤の争い・ダービー)
 const seasonRule = require("./seasonRule"); // v105: リーグごとの今のシーズン(暦年のリーグの 1〜6月に前の年を取りに行かない)
 const sanityChecks = require("./sanityChecks"); // v106: 学習の材料の中身(リーグごと)
+// v106.1: 重い計算の合間に、画面への返事をはさむ道具。この段階(④-b)の計算は、本体を function*(名前の終わりが Gen)で書き、
+//   学習の中では breath.runAsync(…Gen(…)) で走らせる(計算の中身・順番・結果は、同期の関数と同じ)
+const breath = require("./breath");
 const { timeDecayWeight } = require("./historicalBackfill");
 // v47「予測モデルの根本強化」: 過去試合データセットで**全特徴量の重み**を
 // 勾配降下法で学習するために追加(従来はattackSum/concededSum/rhoの3個だけを
 // グリッド探索しており、formDiff等の差の重みは過去試合から一切学べていなかった)。
 const {
-  computeMatchFeatures, fitWeightsGradientDescent,
+  computeMatchFeatures, fitWeightsGradientDescent, fitWeightsGradientDescentGen,
   FEATURE_WEIGHT_MAP, FEATURE_SUM_WEIGHT_MAP, LEARNABLE_KEYS,
   predictOutcomeV2, computeMatchProbabilitiesRaw, isSaneWeights, // v102(B): 交差検証の関門で1件ごとの損失を測る
   effectiveWeightsFor, // v103 ★5: 損失は、その試合の大会の群の ρ・引き分け帯で測る(表が無ければ従来と同じ)
 } = require("./predictionModel");
 const drawLeague = require("./drawLeague"); // v103 ★5: リーグ群別の引き分けの調整
 const { computePipeline } = require("./challenger"); // v103: 公開している予想(市場と合成したあとの勝敗)を、本番と同じ手順で出す
-const { timeBlocks, crossValidate, decideCvGate, summarizeCv, pairedStats } = require("./cvGate"); // v102(B)
+const { timeBlocks, crossValidate, crossValidateGen, decideCvGate, summarizeCv, pairedStats } = require("./cvGate"); // v102(B)
 // v50「チームの地力レーティング」: 過去試合からチーム別の攻撃力・守備力を学習し、
 // 期待得点(λ̂)を特徴量として既存モデルへ渡す(重みは実測で学習・初期0)。
-const { fitTeamRatings, expGoalsFromRatings, RATINGS_KEY, XI_DEFAULT } = require("./teamRatings");
+const { fitTeamRatings, fitTeamRatingsGen, expGoalsFromRatings, RATINGS_KEY, XI_DEFAULT } = require("./teamRatings");
 // v59「派生指標」: 同じデータセットからBTTS率・クリーンシート率・荒れやすさを
 // 1回だけ集計して保存する(利用者の質問時は読み出すだけ。方針⑥)。
 const { buildTeamStats, TEAM_STATS_KEY } = require("./teamStats");
@@ -102,10 +106,15 @@ function seasonsToFetch(runAt, count) {
  *   計算だけ(保存は saveV105Artifacts)。ここで失敗しても過去試合の学習は続ける(その回の行は事情・Elo なし = 特徴量 0)。
  * ========================================================================== */
 function buildV105Context(matches, runAt, namesById) {
+  return breath.runSync(buildV105ContextGen(matches, runAt, namesById));
+}
+/** v106.1: buildV105Context の本体(パラメータの候補1つごと・まとめの1つごとに切れ目。中身は同じ) */
+function* buildV105ContextGen(matches, runAt, namesById) {
   const t0 = Date.now();
   const cupIds = new Set(DEFAULT_BACKFILL_LEAGUES.filter((l) => l.cup).map((l) => l.id));
-  const choice = ownElo.chooseParams(matches, { cupIds });
+  const choice = yield* ownElo.chooseParamsGen(matches, { cupIds });
   const run = ownElo.runElo(matches, choice.params, { cupIds });
+  yield; // 切れ目
   let through = null;
   const curSeason = new Map();
   const comp = new Set();
@@ -119,10 +128,15 @@ function buildV105Context(matches, runAt, namesById) {
     }
   }
   const eloTable = ownElo.buildTable(run, { nowIso: runAt.toISOString(), params: choice.params, choice, through });
+  yield; // 切れ目
   const derby = contextFeatures.resolveDerbyPairs(namesById || {});
+  yield; // 切れ目
   const seasonGames = contextFeatures.seasonGamesByLeague(matches, cupIds, (lid) => (curSeason.has(lid) ? curSeason.get(lid) : null));
+  yield; // 切れ目
   const standardSeasons = contextFeatures.standardSeasonKeysOf(matches);
+  yield; // 切れ目
   const halftime = contextFeatures.halftimeShareOf(matches);
+  yield; // 切れ目
   const meta = {
     v: contextFeatures.CTX_META_VERSION,
     builtAt: runAt.toISOString(),
@@ -300,12 +314,12 @@ async function ensureDataset(deps, runAt, opts) {
   const namesById = buildTeamNamesById(fetched.matches);
   // ---- v105 G/F: 自前Elo・試合の事情の材料(作れなかった回は、行に付けない = 特徴量 0。理由は痕跡と目次に残す) ----
   let v105 = null, v105Error = null;
-  try { v105 = buildV105Context(fetched.matches, runAt, namesById); }
+  try { v105 = await breath.runAsync(buildV105ContextGen(fetched.matches, runAt, namesById)); }
   catch (e) { v105 = null; v105Error = String((e && e.message) || e).slice(0, 160); noteVia(deps, "v105_context_build_failed", e); }
-  const rows = buildTrainingRows(fetched.matches, 10, v105 ? {
+  const rows = await breath.runAsync(buildTrainingRowsGen(fetched.matches, 10, v105 ? {
     eloPre: v105.eloPre, derbyPairs: new Set(v105.meta.derbyPairs), seasonGames: v105.meta.seasonGames,
     standardSeasons: new Set(v105.meta.standardSeasons),
-  } : undefined);
+  } : undefined));
   if (v105) v105.eloPre = null; // 試合ごとの値は行に付けたので手放す
   const fetchedCount = fetched.matches.length;
   const newMeta = {
@@ -495,12 +509,17 @@ function recordLoss(rec, w) {
  * @returns {{checked, ok, reverted, n, gain, z, preLogLoss, postLogLoss, accPrePct, accPostPct, accDeltaPt, reasonJa}}
  */
 function checkAOnCorpus(prepared, blocks, preA, postA, gate) {
+  return breath.runSync(checkAOnCorpusGen(prepared, blocks, preA, postA, gate));
+}
+/** v106.1: checkAOnCorpus の本体(256試合ごとに切れ目。中身は同じ) */
+function* checkAOnCorpusGen(prepared, blocks, preA, postA, gate) {
   const r4 = (x) => (Number.isFinite(x) ? Math.round(x * 10000) / 10000 : null);
   const r1 = (x) => (Number.isFinite(x) ? Math.round(x * 10) / 10 : null);
   const from = Array.isArray(blocks) && blocks.length > 1 ? blocks[1][0] : 0;
   const diffs = [];
   let n = 0, hitPre = 0, hitPost = 0, sPre = 0, sPost = 0;
   for (let i = from; i < prepared.length; i++) {
+    if ((i & 255) === 255) yield; // 切れ目(1試合ぶんの採点が終わったところ)
     const r = prepared[i];
     if (!r || !r.features || !r.actualWinner) continue;
     const a = recordLoss(r, preA), b = recordLoss(r, postA);
@@ -535,6 +554,14 @@ function checkAOnCorpus(prepared, blocks, preA, postA, gate) {
  * @returns {{ cv, decision, prepared, keys, finalWeights, foldWeights, blocks, ratingFits, fitMs }}
  */
 function corpusForwardCv(rows, base, runAt, ratingOpts, gate) {
+  return breath.runSync(corpusForwardCvGen(rows, base, runAt, ratingOpts, gate));
+}
+/**
+ * v106.1: corpusForwardCv の本体。レーティングの学習・特徴量づくり・重みの学習・検証のそれぞれに切れ目(yield)がある。
+ *   計算の中身・順番は以前の corpusForwardCv と同じ(答えは1ビットも変わらない)。
+ *   これまでは、ここが始めから終わりまで待ちを挟まない1本の計算で、その間サーバーが返事できなかった(本番で約10分)。
+ */
+function* corpusForwardCvGen(rows, base, runAt, ratingOpts, gate) {
   const t0 = Date.now();
   const ro = ratingOpts || {};
   // v102: 区切り(時期ごとのレーティング学習・折ごとの重みの学習)のたびに呼ぶ合図。呼び出し側がメモリの片づけに使う(計算の結果には関わらない)
@@ -551,13 +578,14 @@ function corpusForwardCv(rows, base, runAt, ratingOpts, gate) {
       const nowMs = Number.isFinite(startMs) ? startMs : runAt.getTime();
       const past = rows.slice(0, bs);
       try {
-        ratings = fitTeamRatings(past, { nowMs, xgAlpha: ro.xgAlpha || 0, decayXiPerDay: ro.xi, perLeagueHomeAdv: !!ro.perLeagueHomeAdv });
+        ratings = yield* fitTeamRatingsGen(past, { nowMs, xgAlpha: ro.xgAlpha || 0, decayXiPerDay: ro.xi, perLeagueHomeAdv: !!ro.perLeagueHomeAdv });
         // リーグ別ホームの学習だけが失敗したかたまりは、全体共通値で作り直す(レーティング無しのかたまりを作らない)
-        if (!(ratings && ratings.available) && ro.perLeagueHomeAdv) ratings = fitTeamRatings(past, { nowMs, xgAlpha: ro.xgAlpha || 0, decayXiPerDay: ro.xi });
+        if (!(ratings && ratings.available) && ro.perLeagueHomeAdv) ratings = yield* fitTeamRatingsGen(past, { nowMs, xgAlpha: ro.xgAlpha || 0, decayXiPerDay: ro.xi });
       } catch (e) { ratings = null; fitError = String((e && e.message) || e).slice(0, 120); } // 失敗した時期はレーティング無しで続ける(理由は記録に残す)
       ratingFits.push({ block: f, rows: past.length, available: !!(ratings && ratings.available), teams: ratings && ratings.available ? ratings.teamsRated : 0, ...(fitError ? { error: fitError } : {}) });
     }
     for (let i = bs; i < be; i++) {
+      if ((i & 511) === 511) yield; // 切れ目(1行ぶんの特徴量を作り終えたところ)
       const r = rows[i];
       // 行に既に付いているレーティング由来の値(全体・学習用で学習したもの=その試合の結果を見ている)は使わない
       const hc = { ...(r.homeCtx || {}) }, ac = { ...(r.awayCtx || {}) };
@@ -572,7 +600,7 @@ function corpusForwardCv(rows, base, runAt, ratingOpts, gate) {
   // ---- v105: A が今日採用した変更の確認(悪化していれば、その前の重みを土台にして B の検証を行う) ----
   let aCheck = null;
   if (gate.preA && typeof gate.preA === "object" && isSaneWeights(gate.preA)) {
-    aCheck = checkAOnCorpus(prepared, blocks, gate.preA, base, gate);
+    aCheck = yield* checkAOnCorpusGen(prepared, blocks, gate.preA, base, gate);
     if (aCheck.checked && !aCheck.ok) base = { ...gate.preA };
   }
   // 学習するのは、過去試合に実際に値がある特徴量の重みだけ(fitHistoryWeights と同じ決め方)
@@ -580,20 +608,22 @@ function corpusForwardCv(rows, base, runAt, ratingOpts, gate) {
   const maps = { ...FEATURE_WEIGHT_MAP, ...FEATURE_SUM_WEIGHT_MAP };
   for (const [fKey, wKey] of Object.entries(maps)) {
     if (prepared.some((r) => r && r.features && r.features[fKey])) presentKeys.add(wKey);
+    yield; // 切れ目(特徴量1つぶんを調べ終えたところ)
   }
   presentKeys.add("rho"); presentKeys.add("homeBase"); presentKeys.add("awayBase");
   const keys = [...presentKeys];
-  const fitOn = (records, refMs) => fitWeightsGradientDescent(records, base, {
+  // v106.1: 重みの学習は、途中で止められる計算(fitWeightsGradientDescentGen)で行う(中身は fitWeightsGradientDescent と同じ)
+  const fitOn = (records, refMs) => fitWeightsGradientDescentGen(records, base, {
     keys, iterations: gate.iterations,
     sampleWeightOf: (r) => timeDecayWeight(r.date, refMs, 0.0065),
   });
   const foldWeights = {};
-  const cv = crossValidate(prepared, {
+  const cv = yield* crossValidateGen(prepared, {
     folds: gate.folds, scheme: "forward", minValid: 200, minTrain: 500,
-    procedure: (train, info) => {
+    procedure: function* (train, info) {
       step();
       const startMs = Date.parse(rows[info.validStart].date);
-      const w = fitOn(train, Number.isFinite(startMs) ? startMs : runAt.getTime());
+      const w = yield* fitOn(train, Number.isFinite(startMs) ? startMs : runAt.getTime());
       if (w) foldWeights[info.fold] = w;
       return w;
     },
@@ -605,7 +635,7 @@ function corpusForwardCv(rows, base, runAt, ratingOpts, gate) {
   let finalWeights = null;
   if (decision.pass) {
     step();
-    finalWeights = fitOn(prepared, runAt.getTime());
+    finalWeights = yield* fitOn(prepared, runAt.getTime());
     if (finalWeights && !isSaneWeights(finalWeights)) finalWeights = null;
   }
   return { cv, decision, prepared, keys, finalWeights, foldWeights, blocks, ratingFits, fitMs: Date.now() - t0, aCheck, baseUsed: base };
@@ -664,12 +694,18 @@ function composeCorpusCvReasonJa({ rows, folds, decision, hasFinalWeights, guard
  *   自前モデル単独の的中率の変化も、参考として結果に残す(modelOnlyAccDeltaPt)。
  */
 function ownRecordsGuard(records, base, cand, gate) {
+  return breath.runSync(ownRecordsGuardGen(records, base, cand, gate));
+}
+/** v106.1: ownRecordsGuard の本体(128件ごとに切れ目。中身は同じ) */
+function* ownRecordsGuardGen(records, base, cand, gate) {
   const usable = (records || []).filter((r) => r && r.actualWinner && r.features && typeof r.features === "object");
   if (usable.length < gate.guardMinRecords) {
     return { checked: false, ok: true, n: usable.length, reasonJa: `自社予想の記録が${usable.length}件で、確認に必要な${gate.guardMinRecords}件に達していないため、この確認は行っていません。` };
   }
   const diffs = []; let bHit = 0, cHit = 0, bSum = 0, cSum = 0, bPub = 0, cPub = 0;
+  let seen = 0; // 切れ目を置く間隔を数えるだけ(計算には使わない)
   for (const r of usable) {
+    if ((++seen & 127) === 0) yield; // 切れ目(1件ぶんの採点が終わったところ)
     const b = recordLoss(r, base), c = recordLoss(r, cand);
     diffs.push(b.nll - c.nll); bHit += b.hit; cHit += c.hit; bSum += b.nll; cSum += c.nll;
     const ctx = { marketImplied: r.marketImplied || null, apifbImplied: r.apifbImplied || null, leagueId: r.leagueId };
@@ -700,16 +736,23 @@ function ownRecordsGuard(records, base, cand, gate) {
  *   全試合ぶんの特徴量(res.prepared)などの大きなデータは、この関数が戻るときに手放される。
  */
 function corpusCvGateStep(a) {
+  return breath.runSync(corpusCvGateStepGen(a));
+}
+/**
+ * v106.1: corpusCvGateStep の本体。中で呼ぶ計算(交差検証・自社の記録での確認・引き分け帯・引き分けの調整)の切れ目をつなぐ。
+ *   計算の中身・順番は以前の corpusCvGateStep と同じ。a.chooseDrawBandGen(途中で止められる版)があればそれを使い、無ければ a.chooseDrawBand を使う。
+ */
+function* corpusCvGateStepGen(a) {
   const { rows, runAt, ratingOpts, corpusGate, guardRecords, chooseDrawBand, drawBandDefault, onStep } = a;
   const r4 = (x) => (Number.isFinite(x) ? Math.round(x * 10000) / 10000 : null);
-  const res = corpusForwardCv(rows, a.base, runAt, ratingOpts, { ...corpusGate, onStep, preA: a.preA || null });
+  const res = yield* corpusForwardCvGen(rows, a.base, runAt, ratingOpts, { ...corpusGate, onStep, preA: a.preA || null });
   // v105: A の変更を取り消した回は、その前の重みが土台(以下の確認・引き分け帯・保存はすべてこの土台から)
   const base = res.baseUsed || a.base;
   const cv = res.cv;
   let ownGuard = null;
   let adoptW = null;
   if (res.decision.pass && res.finalWeights) {
-    ownGuard = ownRecordsGuard(guardRecords, base, res.finalWeights, corpusGate);
+    ownGuard = yield* ownRecordsGuardGen(guardRecords, base, res.finalWeights, corpusGate);
     if (ownGuard.ok) adoptW = res.finalWeights;
   }
   const reasonJa = composeCorpusCvReasonJa({
@@ -742,7 +785,9 @@ function corpusCvGateStep(a) {
       }
       return { band: b, accuracyPct: n ? round1((correct / n) * 100) : null, drawPredictedCount: n ? drawPred : null, drawRecallPct: drawAct ? round1((drawHit / drawAct) * 100) : null };
     };
-    const db = chooseDrawBand(cvScoreBand, lastRows.length);
+    const db = typeof a.chooseDrawBandGen === "function"
+      ? yield* a.chooseDrawBandGen(cvScoreBand, lastRows.length)
+      : chooseDrawBand(cvScoreBand, lastRows.length);
     drawBandChosen = db.chosen; drawBandDetail = db.detail;
   } else {
     drawBandChosen = baseBand;
@@ -755,7 +800,8 @@ function corpusCvGateStep(a) {
   try {
     const wDraw = { ...candidateWeights };
     delete wDraw.drawByLeague;
-    drawStep = drawLeague.fitDrawByLeague(drawLeague.compactRows(res.prepared, wDraw), {
+    yield; // 切れ目
+    drawStep = yield* drawLeague.fitDrawByLeagueGen(drawLeague.compactRows(res.prepared, wDraw), {
       baseRho: Number.isFinite(wDraw.rho) ? wDraw.rho : 0,
       baseBand: Number.isFinite(wDraw.drawBand) ? wDraw.drawBand : drawBandDefault,
       prevTable: drawLeague.drawTableOf(base), guardRecords, guardWeights: wDraw,
@@ -861,6 +907,8 @@ function cvMemoryCheck(rowCount, snap, limits, ruleOverride, measuredAfterGc) {
  *         - この処理自身が置いた印が、消す操作の失敗で残っていただけ
  *         - 例外で終わった(処理は生きている)
  *       ただし、終了の合図を受けても、重い計算の最中で30秒以内に応じられなかったときは印が残る(版が同じなら、軽い設定で3日動く。害はない)。
+ *       v106.1: 重い計算の合間に合図を受け取れるようにした(learning/breath.js)ので、応じられないのは、切れ目の無い短い区間(メモリの片づけなど)に限られる。
+ *       印を消したあとは、処理が終わるまでの間に次の段階へ進んでも、印を書き直さない(markPhase)。
  *     ・状態は記録(crashGuard)・成長ログ・健康診断に残る。黙って切り替えない。
  * ========================================================================== */
 const TUNE_INFLIGHT_KEY = "learn:tuning:inflight";
@@ -1035,6 +1083,10 @@ async function tuneModelOnHistory(deps, currentWeights, runAt, opts) {
   // 段階が進むたびに印を書き直す(途中で止まったとき、どの段階まで進んでいたか・そのときのメモリが残る)
   const markPhase = async (phase) => {
     if (!marking) return;
+    // v106.1: 終了の合図を受けて印を消したあと(inflightHere が空)は、印を書き直さない。
+    //   v106.1 から、④-b の計算の合間にも終了の合図を受け取れる。印を消してから処理が終わるまでのわずかな間に
+    //   次の段階へ進むと、消したはずの印がまた書かれて、次の起動で「前回は途中で落ちた」と見誤る(数日のあいだ軽い設定になる)。
+    if (!inflightHere) return;
     try {
       await storeCmdRetryOnce(upstashCmd, ["SET", TUNE_INFLIGHT_KEY, JSON.stringify({ ...markerBase, phase, at: new Date().toISOString(), memory: memorySnapshot() }), "EX", String(TUNE_INFLIGHT_TTL_SEC)]);
     } catch (e) { noteVia(deps, "tuning_inflight_mark_failed", e); }
@@ -1077,6 +1129,7 @@ async function tuneModelOnHistoryInner(deps, currentWeights, runAt, opts) {
   const ds = await ensureDataset(deps, runAt, { safeMode, collect: () => mem.collect(), observedSeasons: opts && opts.observedSeasons });
   mem.collect();
   mem.snap("afterDataset");
+  await breath.breathe(); // v106.1: 切れ目(このあとの小さな集計の前に、たまっている画面への返事を先に通す)
   // v106: 学習の材料の中身(リーグごとの試合数・いちばん新しい試合の日・いちばん新しいシーズン)。
   //   「予想しているリーグの最近の試合が、材料に入っているか」の点検(sanityChecks.corpusFreshness)と、日次の報告に使う。
   //   軽い設定(新しいほうのブロックだけ読む日)は、試合数が全部ではないので印を付ける(いちばん新しい日は、そのまま正しい)。
@@ -1096,6 +1149,7 @@ async function tuneModelOnHistoryInner(deps, currentWeights, runAt, opts) {
     enrichMapFixtures: 0, guardRecords: 0, guardEnriched: 0,
   };
   await markPhase("過去試合の読み込みのあと");
+  await breath.breathe(); // v106.1: 切れ目
 
   // ---- v57: クラブElo(clubelo.com)の履歴を各試合の文脈へ付与 ----
   //   deps.clubEloLookup(teamId, dateMs) が渡された場合のみ。当時のEloが
@@ -1123,6 +1177,7 @@ async function tuneModelOnHistoryInner(deps, currentWeights, runAt, opts) {
       }
     }
   }
+  await breath.breathe(); // v106.1: 切れ目
   // αの既定は0(=実ゴールのみ)。選択は後段のグリッドで行う(早期returnでも0を開示)
   let xgAlphaChosen = 0, xgAlphaDetail = null;
   let xiChosen = XI_DEFAULT, xiDetail = null; // v71③: 時間減衰ξ(門番付き探索)
@@ -1212,15 +1267,17 @@ async function tuneModelOnHistoryInner(deps, currentWeights, runAt, opts) {
   //   各αで学習用データだけからレーティングを学習し、検証用データのLogLossで
   //   比較する(リークなし)。改善しなければα=0のまま(=従来と完全同一)。
   if (xgRowsCount >= 300) {
-    const scoreAlpha = (a) => {
-      const rt = fitTeamRatings(train, { nowMs: nowMsForRatings, xgAlpha: a });
+    // v106.1: 候補1つぶんの計算(レーティングの学習と採点)を、合間に画面への返事をはさめる走らせ方にした(計算の中身・候補の順番は同じ)
+    const scoreAlpha = async (a) => {
+      const rt = await breath.runAsync(fitTeamRatingsGen(train, { nowMs: nowMsForRatings, xgAlpha: a }));
       const testCopy = test.map((r) => ({ ...r }));
       attachRatings(testCopy, rt);
-      const ev = evaluate(testCopy, base);
+      const ev = await breath.runAsync(evaluateGen(testCopy, base));
       return { alpha: a, logLoss: ev.measurable ? ev.logLoss : Infinity };
     };
     const candidates = [0, 0.3, 0.5, 0.7];
-    const scores = candidates.map(scoreAlpha);
+    const scores = [];
+    for (const a of candidates) scores.push(await scoreAlpha(a));
     scores.sort((x, y) => x.logLoss - y.logLoss);
     // ---- v80(2026年9月1日・利用者の承認 案10): 粗→細の2段階探索 ----
     //   粗い勝者の近傍(±0.1を0.05刻み)をCPUだけで再探索する(APIコスト0)。
@@ -1233,7 +1290,7 @@ async function tuneModelOnHistoryInner(deps, currentWeights, runAt, opts) {
         const rounded = Math.round(a * 100) / 100;
         if (rounded <= 0 || rounded > 0.9 || tried.has(rounded)) continue;
         tried.add(rounded);
-        fineScores.push(scoreAlpha(rounded));
+        fineScores.push(await scoreAlpha(rounded));
       }
       const all = scores.concat(fineScores).sort((x, y) => x.logLoss - y.logLoss);
       if (Number.isFinite(all[0].logLoss) && all[0].alpha !== 0) xgAlphaChosen = all[0].alpha;
@@ -1256,14 +1313,15 @@ async function tuneModelOnHistoryInner(deps, currentWeights, runAt, opts) {
     const xiScores = [];
     // v102: 候補1つぶんを関数にした(中身は同じ)。検証用の行の写し(testCopy)を、この長い関数の中の変数に残さないため
     //   (待ちを挟む関数の中の変数は、使い終わっても関数が終わるまで手放されない。実測で約6MB残っていた)
-    const scoreXi = (x) => {
-      const rt = fitTeamRatings(train, { nowMs: nowMsForRatings, xgAlpha: xgAlphaChosen, decayXiPerDay: x });
+    // v106.1: 合間に画面への返事をはさめる走らせ方にした(計算の中身・候補の順番は同じ)
+    const scoreXi = async (x) => {
+      const rt = await breath.runAsync(fitTeamRatingsGen(train, { nowMs: nowMsForRatings, xgAlpha: xgAlphaChosen, decayXiPerDay: x }));
       const testCopy = test.map((r) => ({ ...r }));
       attachRatings(testCopy, rt);
-      const ev = evaluate(testCopy, base);
+      const ev = await breath.runAsync(evaluateGen(testCopy, base));
       return { xi: x, logLoss: ev.measurable ? ev.logLoss : Infinity, rt };
     };
-    for (const x of xiCandidates) xiScores.push(scoreXi(x));
+    for (const x of xiCandidates) xiScores.push(await scoreXi(x));
     xiScores.sort((a, b) => a.logLoss - b.logLoss);
     // 門番の追加ルール: 既定値をノイズで手放さない。
     //   既定値より 0.0005 以上LogLossが小さいときだけ乗り換える(同点・僅差は既定値)。
@@ -1292,7 +1350,7 @@ async function tuneModelOnHistoryInner(deps, currentWeights, runAt, opts) {
   } else {
     xiDetail = { chosen: XI_DEFAULT, default: XI_DEFAULT, reasonJa: `学習用の過去試合が${train.length}件で、減衰率ξの探索に必要な500件に達していません(それまで既定値で学習します)。` };
   }
-  if (!ratingsTrain) ratingsTrain = fitTeamRatings(train, { nowMs: nowMsForRatings, xgAlpha: xgAlphaChosen, decayXiPerDay: xiChosen });
+  if (!ratingsTrain) ratingsTrain = await breath.runAsync(fitTeamRatingsGen(train, { nowMs: nowMsForRatings, xgAlpha: xgAlphaChosen, decayXiPerDay: xiChosen }));
 
   // ---- v87①(2026年9月9日・利用者の選択): リーグ別ホームアドバンテージの門番付き採用 ----
   //   これまで全リーグ共通だったホームの下駄を、リーグ別に学習した候補と毎日比較する。
@@ -1302,18 +1360,19 @@ async function tuneModelOnHistoryInner(deps, currentWeights, runAt, opts) {
   //   v71③と同じ(総当たりで学習時間を爆発させない。62分事件の教訓)。
   let homeAdvModeChosen = "global", homeAdvDetail = null;
   if (train.length >= 500) {
-    const scoreRatings = (rt) => {
+    // v106.1: 合間に画面への返事をはさめる走らせ方にした(計算の中身は同じ)
+    const scoreRatings = async (rt) => {
       const testCopy = test.map((r) => ({ ...r }));
       attachRatings(testCopy, rt);
-      const ev = evaluate(testCopy, base);
+      const ev = await breath.runAsync(evaluateGen(testCopy, base));
       return ev.measurable ? ev.logLoss : Infinity;
     };
-    const globalLoss = scoreRatings(ratingsTrain);
+    const globalLoss = await scoreRatings(ratingsTrain);
     let perLoss = Infinity, perLeagueCount = 0, rtPerLeague = null;
     try {
-      rtPerLeague = fitTeamRatings(train, { nowMs: nowMsForRatings, xgAlpha: xgAlphaChosen, decayXiPerDay: xiChosen, perLeagueHomeAdv: true });
+      rtPerLeague = await breath.runAsync(fitTeamRatingsGen(train, { nowMs: nowMsForRatings, xgAlpha: xgAlphaChosen, decayXiPerDay: xiChosen, perLeagueHomeAdv: true }));
       if (rtPerLeague && rtPerLeague.available) {
-        perLoss = scoreRatings(rtPerLeague);
+        perLoss = await scoreRatings(rtPerLeague);
         perLeagueCount = rtPerLeague.homeAdvByLeague ? Object.keys(rtPerLeague.homeAdvByLeague).length : 0;
       }
     } catch (e) { noteVia(deps, "homeadv_perleague_fit_failed", e); } // リーグ別学習の失敗は「採用しない」に落ちるだけ(従来と同一動作。v92: 痕跡は残す)
@@ -1346,19 +1405,24 @@ async function tuneModelOnHistoryInner(deps, currentWeights, runAt, opts) {
     for (const r of rows) if (expGoalsFromRatings(ratings, r.homeId, r.awayId, r.leagueId)) n++;
     return n;
   };
+  await breath.breathe(); // v106.1: 切れ目
   const ratingsAttachedTrain = corpusGate.mode === "cv" ? countAttachable(train, ratingsTrain) : attachRatings(train, ratingsTrain);
   const ratingsAttachedTest = attachRatings(test, ratingsTrain);
+  await breath.breathe(); // v106.1: 切れ目
 
   // ---- 引き分け帯の探索(v78・v80)。v102 で関数にして、関門の種類の分かれ目より前に置いた(中身と門番の条件は同じ) ----
   const DRAW_BAND_DEFAULT = 0.15;
   const DRAW_BAND_ADOPT_MARGIN_PT = 0.4;
   // v102: 探索の本体を関数にした(中身・門番の条件は v78/v80 のまま)。scoreBand = 帯ごとの的中率を返す関数、nValid = 検証の件数
-  const chooseDrawBand = (scoreBand, nValid) => {
+  // v106.1: 本体を function* にした(帯の候補1つを採点するごとに切れ目。候補・順番・門番の条件は同じ)。
+  //   chooseDrawBand = 止まらずに最後まで走る版(従来の関門が使う)/ chooseDrawBandGen = 交差検証の関門が、切れ目をつないで使う
+  const chooseDrawBandGen = function* (scoreBand, nValid) {
   let drawBandChosen = DRAW_BAND_DEFAULT;
   let drawBandDetail = null;
   if (nValid >= 300) {
     const bandCandidates = [0.06, 0.10, DRAW_BAND_DEFAULT, 0.20, 0.25];
-    const scoredBands = bandCandidates.map(scoreBand);
+    const scoredBands = [];
+    for (const b of bandCandidates) { scoredBands.push(scoreBand(b)); yield; } // 切れ目(候補1つぶんの採点が終わったところ)
     // ---- v80(2026年9月1日・利用者の承認 案10): 粗→細の2段階探索 ----
     //   粗い候補の最良帯の近傍(±0.03を0.015刻み)をCPUだけで再探索する
     //   (APIコスト0)。門番の条件(既定帯より+0.4pt・引き分け0件へ退化しない)は
@@ -1374,6 +1438,7 @@ async function tuneModelOnHistoryInner(deps, currentWeights, runAt, opts) {
         if (b < 0.03 || b > 0.30 || tried.has(b)) continue;
         tried.add(b);
         fineScoredBands.push(scoreBand(b));
+        yield; // 切れ目(候補1つぶんの採点が終わったところ)
       }
     }
     const allBands = scoredBands.concat(fineScoredBands);
@@ -1402,6 +1467,7 @@ async function tuneModelOnHistoryInner(deps, currentWeights, runAt, opts) {
   }
   return { chosen: drawBandChosen, detail: drawBandDetail };
   };
+  const chooseDrawBand = (scoreBand, nValid) => breath.runSync(chooseDrawBandGen(scoreBand, nValid));
 
   let found, gradFit, gradWon, candidateWeights, candidateFormDetail, drawBandChosen, drawBandDetail;
   let oldEval, newEval, cmp, consistency, decision;
@@ -1423,7 +1489,7 @@ async function tuneModelOnHistoryInner(deps, currentWeights, runAt, opts) {
     // ---- v102: 重みの交差検証をしない回 = 重みは変えない ----
     //   ① 軽い設定(前回 ④-b の途中で処理ごと止まったあとの数日間) ② メモリの余裕が足りない回
     //   どちらも、地力レーティングの更新など、ほかの処理は続ける。
-    holdoutBaseEval = evaluate(test, base);
+    holdoutBaseEval = await breath.runAsync(evaluateGen(test, base));
     const baseBand = Number.isFinite(base.drawBand) ? base.drawBand : DRAW_BAND_DEFAULT;
     const whyJa = safeMode ? "軽い設定のため" : "メモリの余裕が足りないため";
     const skipReasonJa = safeMode
@@ -1442,10 +1508,12 @@ async function tuneModelOnHistoryInner(deps, currentWeights, runAt, opts) {
     gradWon = false;
     candidateFormDetail = { gridLogLoss: null, gradAddLogLoss: null, gradMultLogLoss: null, chosenForm: base.modelForm === "mult" ? "mult" : "add", noteJa: `${whyJa}、重みの学習は行っていません。` };
   } else if (corpusGate.mode === "cv") {
-    holdoutBaseEval = evaluate(test, base);
+    holdoutBaseEval = await breath.runAsync(evaluateGen(test, base));
     if (typeof deps.heartbeat === "function") await deps.heartbeat("過去試合の交差検証");
-    // v102: 交差検証の本体は同期の関数(corpusCvGateStep)にした。全試合ぶんの特徴量など、検証の中で使う大きなデータは
+    // v102: 交差検証の本体は別の関数(corpusCvGateStep)にした。全試合ぶんの特徴量など、検証の中で使う大きなデータは
     //   その関数の中だけで持ち、戻るときに手放す(ここに置くと、この関数が終わるまで残る。実測で約19.5MB)。
+    // v106.1: その本体(corpusCvGateStepGen)を、合間に画面への返事をはさめる走らせ方で動かす。計算の中身・順番は同じ。
+    //   これまでは、この1行が終わるまで(本番で約10分)サーバーが他の返事を一切できなかった。
     // v105: 自社の記録での確認に、v105 より前の記録の5つの特徴量を、学習の材料の行から補う(記録そのものは書き換えない)
     let guardRecordsUsed = opts && opts.guardRecords;
     if (v105Ready && Array.isArray(guardRecordsUsed)) {
@@ -1458,13 +1526,13 @@ async function tuneModelOnHistoryInner(deps, currentWeights, runAt, opts) {
         return e;
       });
     }
-    const step = corpusCvGateStep({
+    const step = await breath.runAsync(corpusCvGateStepGen({
       rows: ds.rows, base, runAt, corpusGate,
       ratingOpts: { xgAlpha: xgAlphaChosen, xi: xiChosen, perLeagueHomeAdv: homeAdvModeChosen === "perLeague" },
-      guardRecords: guardRecordsUsed, chooseDrawBand, drawBandDefault: DRAW_BAND_DEFAULT,
+      guardRecords: guardRecordsUsed, chooseDrawBand, chooseDrawBandGen, drawBandDefault: DRAW_BAND_DEFAULT,
       onStep: () => mem.collect(),
       preA: opts && opts.preA ? opts.preA : null, // v105: A が今日採用した変更の前の重み(採用していなければ null)
-    });
+    }));
     aCheckToday = step.aCheck || null;
     if (aCheckToday && aCheckToday.reverted && step.baseUsed) base = { ...step.baseUsed };
     if (typeof deps.heartbeat === "function") await deps.heartbeat("過去試合の交差検証のあと");
@@ -1566,10 +1634,11 @@ async function tuneModelOnHistoryInner(deps, currentWeights, runAt, opts) {
   // ---- 基準モデルとの比較(採用の可否にかかわらず毎日記録する) ----
   //   「今日のモデルは、改修前と比べてどれだけ良いか」を継続的に残す。
   const adoptedWeights = decision.adopt ? candidateWeights : base;
-  const baselineEval = evaluate(test, baseline);
-  const currentEval = evaluate(test, adoptedWeights);
+  // v106.1: 採点も、合間に画面への返事をはさめる走らせ方で行う(計算の中身は同じ)
+  const baselineEval = await breath.runAsync(evaluateGen(test, baseline));
+  const currentEval = await breath.runAsync(evaluateGen(test, adoptedWeights));
   const vsBaseline = compare(baselineEval, currentEval);
-  const vsBaselineConsistency = consistencyReport(test, baseline, adoptedWeights, LEAGUE_NAMES_JA);
+  const vsBaselineConsistency = await breath.runAsync(consistencyReportGen(test, baseline, adoptedWeights, LEAGUE_NAMES_JA));
 
   const record = {
     date: recordDateKey,
@@ -1660,13 +1729,13 @@ async function tuneModelOnHistoryInner(deps, currentWeights, runAt, opts) {
   let ratingsSaved = false;
   try {
     // v71③: 本番保存用も選ばれたξで学習。v87①: 門番を通った日はリーグ別ホームアドバンテージ付きで学習
-    let ratingsFull = fitTeamRatings(ds.rows, { nowMs: nowMsForRatings, xgAlpha: xgAlphaChosen, decayXiPerDay: xiChosen, perLeagueHomeAdv: homeAdvModeChosen === "perLeague" });
+    let ratingsFull = await breath.runAsync(fitTeamRatingsGen(ds.rows, { nowMs: nowMsForRatings, xgAlpha: xgAlphaChosen, decayXiPerDay: xiChosen, perLeagueHomeAdv: homeAdvModeChosen === "perLeague" }));
     // v87.1(監査での指摘⑨の予防): リーグ別モードの本番学習だけが失敗した日は、全体値モードで
     // 学習し直してから保存する。これが無いと保存がスキップされ、昨日のレーティングが
     // 黙って残り続ける(リーグ別の導入が「保存されない日」を新たに作ってはならない=劣化禁止)。
     let homeAdvFullFitFallback = false;
     if (!ratingsFull.available && homeAdvModeChosen === "perLeague") {
-      const fallbackGlobal = fitTeamRatings(ds.rows, { nowMs: nowMsForRatings, xgAlpha: xgAlphaChosen, decayXiPerDay: xiChosen });
+      const fallbackGlobal = await breath.runAsync(fitTeamRatingsGen(ds.rows, { nowMs: nowMsForRatings, xgAlpha: xgAlphaChosen, decayXiPerDay: xiChosen }));
       if (fallbackGlobal.available) { ratingsFull = fallbackGlobal; homeAdvFullFitFallback = true; }
     }
     if (ratingsFull.available && upstashEnabled) {
@@ -1724,6 +1793,7 @@ async function tuneModelOnHistoryInner(deps, currentWeights, runAt, opts) {
   //   毎回更新する。ここで1回だけ数えて保存し、利用者の質問時は読み出すだけに
   //   する(方針⑥: 質問した瞬間に重い処理を行わない)。
   let teamStatsResult = { available: false, saved: false, teamsCounted: 0 };
+  await breath.breathe(); // v106.1: 切れ目
   try {
     const stats = buildTeamStats(ds.rows, { builtAt: runAt.toISOString() });
     let statsSaved = false;
@@ -1840,4 +1910,6 @@ module.exports = {
   TUNE_INFLIGHT_KEY, TUNE_SAFEMODE_KEY, SAFE_MODE_DAYS, SAFE_MODE_DAYS_REPEAT, SAFE_MODE_LAST_SHARDS,
   memorySnapshot, memoryLimits, createMemoryProbe, readCrashGuard, releaseInflightMarkerOnShutdown, PROCESS_BOOT_ID, codeCommit, storeCmdRetryOnce,
   CV_MEMORY_RULE, cvMemoryCheck, corpusCvGateStep,
+  // v106.1: 合間に画面への返事をはさめる本体(計算の中身は、名前から Gen を取った同期の関数と同じ)
+  buildV105ContextGen, checkAOnCorpusGen, corpusForwardCvGen, ownRecordsGuardGen, corpusCvGateStepGen,
 };
