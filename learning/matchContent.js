@@ -669,8 +669,10 @@ function currentParamsOf(record, base, baseDisplay) {
  *   比べる相手は、これまでの表示元(baseDisplay)の分布。「整合版」なら、いまの ρ で解き直したもの(bases。これから表示するなら、こうなる)。
  *   比べるのは「実際のスコアに与えていた確率」の対数損失(試合ごとの差)。3点以上・両チーム得点・スコアの当たりも、参考として数える。
  */
-function* compareLevelGen(records, oof, bases, baseDisplay) {
+function* compareLevelGen(records, oof, bases, baseDisplay, hooks) {
   const against = baseDisplay === "final" ? "final" : "lambda";
+  // v108: 比べた試合ごとに、2つの分布の中身を呼び出し側へ渡す(スコアの形の測定用。渡されなければ何もしない = 計算は変わらない)
+  const onPair = hooks && typeof hooks.onPair === "function" ? hooks.onPair : null;
   const ds = []; const tf = emptyTally(), tl = emptyTally();
   let inexact = 0, seen = 0;
   if (oof && typeof oof.get === "function" && oof.size && bases && typeof bases.get === "function") {
@@ -689,6 +691,7 @@ function* compareLevelGen(records, oof, bases, baseDisplay) {
       if (nCur === null || nLvl === null) continue;
       ds.push(nCur - nLvl);
       if (!sol.exact) inexact++;
+      if (onPair) onPair(r, cur, { lh: sol.homeLambda, la: sol.awayLambda, rho: sol.rho }, h, a);
       const pw = r.predictedWinner === "home" || r.predictedWinner === "draw" || r.predictedWinner === "away" ? r.predictedWinner : null;
       // 予想スコア(予想した勝敗と合うスコアの中の最頻値)の当たり。これまでの作り方は、素の期待得点(補正なし)から出していた
       addTally(tf, gridMetrics(cur.lh, cur.la, cur.rho), pw ? mostLikelyScoreline(r.homeLambda, r.awayLambda, 6, undefined, pw) : null, h, a, nCur);
@@ -761,7 +764,8 @@ function decideMarket(prevUse, cmp, opts) {
  *     実際のスコアの対数損失が統計的に良いときだけ使う。いったん使い始めたら、有意に悪いと出るまで使い続ける。
  *   ・市場の総得点から逆算した分布(market)… v107 以降の記録で同じように比べる(オッズがあった試合だけ)。
  * @param {Array} records 自社予想の記録
- * @param {object} p { prevModel(保存してある試合内容モデル), goals({model, oof} = 総得点のモデルの学習の結果), bases(prepareBasesGen の結果), opts }
+ * @param {object} p { prevModel(保存してある試合内容モデル), goals({model, oof} = 総得点のモデルの学習の結果), bases(prepareBasesGen の結果), opts,
+ *   hooks(v108: { onPair(記録, いまの作り方の分布, 水準を合わせた分布, ホームの得点, アウェイの得点) } = 比べた試合ごとに呼ぶ。測定用) }
  * @returns {{level:object, market:object}}
  */
 function* decideTodayGen(records, p) {
@@ -769,7 +773,7 @@ function* decideTodayGen(records, p) {
   const prev = o.prevModel || null;
   const goals = o.goals || null;
   const goalsAdopted = !!(goals && goals.model && goals.model.adopted === true);
-  const levelCompare = yield* compareLevelGen(records, goalsAdopted ? goals.oof : null, o.bases, baseDisplayOf(prev));
+  const levelCompare = yield* compareLevelGen(records, goalsAdopted ? goals.oof : null, o.bases, baseDisplayOf(prev), o.hooks);
   const level = { ...decideLevel(!!(prev && prev.display === "level"), goalsAdopted, levelCompare, o.opts), compare: levelCompare };
   yield;
   // 市場の分布の比較相手は、上で決めた今夜の表示(水準を合わせた分布を使うか・これまでの表示元)に合わせる

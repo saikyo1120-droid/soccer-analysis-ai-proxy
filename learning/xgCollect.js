@@ -22,6 +22,15 @@
  *   learn:xg:map = { builtAt, entries: { "YYYY-MM-DD:homeId:awayId": [xh, xa] } }
  *   キーは日付+チームIDで、データセット(週次で作り直される)と独立に生き残る。
  *   上限6000件(古い日付から捨てる)。
+ *
+ * ■ v108(2026年12月24日)で直したこと: 「値が無い」を「xG 0.00」と読み違えない
+ *   試合統計の値は、提供元に無いとき null で返ることがある(同じ応答の「Red Cards」などと同じ書き方)。
+ *   これまでは Number(null) = 0 を、そのまま「xG 0.00」として受け取っていた(両チームとも null なら [0, 0] が保存される)。
+ *   xG の過去ぶん(learning/xgHistory.js)を集め始めると、xG を出していないリーグ・シーズンの試合がすべて「0 対 0」になってしまうので、
+ *     ・null・空の文字・数でない文字は「無い」として扱う(parseXgValue)
+ *     ・2チームとも 0 の組は「無い」として扱う(実際の試合で、両チームの決定機の質がどちらも 0.00 になることは、まず無い)= usableXg
+ *     ・すでに保存してある [0, 0] の組は、引くときに使わない(makeXgLookup)。何件あるかは summarizeXgMap で数えて、成長ログに残す
+ *   にした。
  */
 
 const XG_MAP_KEY = "learn:xg:map";
@@ -32,6 +41,23 @@ function xgKey(dateStr, homeId, awayId) {
   return `${String(dateStr).slice(0, 10)}:${homeId}:${awayId}`;
 }
 
+const MAX_XG = 15; // 1チーム1試合の xG として、ありうる上限(これを超える値は、データの誤りとして使わない)
+/**
+ * 試合統計の expected_goals の値を数にする。数、または数を表す文字列だけを受け取る(0 以上・MAX_XG 以下)。
+ * null・undefined・空の文字・数でない文字は「無い」(null)。Number(null) や Number("") が 0 になるのを、xG 0.00 と取り違えない。
+ */
+function parseXgValue(raw) {
+  const v = typeof raw === "number" ? raw : (typeof raw === "string" && raw.trim() !== "" ? Number(raw) : NaN);
+  return Number.isFinite(v) && v >= 0 && v <= MAX_XG ? v : null;
+}
+/** [ホームの xG, アウェイの xG] として使えるか(どちらも 0 以上・MAX_XG 以下の数で、両方とも 0 ではない) */
+function usableXg(xg) {
+  if (!Array.isArray(xg)) return false;
+  const h = xg[0], a = xg[1];
+  if (typeof h !== "number" || typeof a !== "number" || !Number.isFinite(h) || !Number.isFinite(a)) return false;
+  if (h < 0 || a < 0 || h > MAX_XG || a > MAX_XG) return false;
+  return h > 0 || a > 0;
+}
 /** /fixtures/statistics の応答から両チームのxGを取り出す(無ければnull) */
 function extractXg(statsResponse, homeId, awayId) {
   const list = (statsResponse && statsResponse.response) || [];
@@ -40,12 +66,13 @@ function extractXg(statsResponse, homeId, awayId) {
     const teamId = side && side.team && side.team.id;
     const stats = (side && side.statistics) || [];
     const row = stats.find((s) => s && String(s.type || "").toLowerCase() === "expected_goals");
-    const v = row ? Number(row.value) : NaN;
-    if (!Number.isFinite(v)) continue;
+    const v = row ? parseXgValue(row.value) : null;
+    if (v === null) continue;
     if (teamId === homeId) xh = v;
     else if (teamId === awayId) xa = v;
   }
-  return (Number.isFinite(xh) && Number.isFinite(xa)) ? [xh, xa] : null;
+  const xg = [xh, xa];
+  return usableXg(xg) ? xg : null;
 }
 
 /** 古い日付のエントリから捨てて上限内に収める */
@@ -147,10 +174,22 @@ async function collectRecentXg(deps, opts) {
   return out;
 }
 
-/** 保存済みマップから lookup(date, homeId, awayId) を作る */
+/** 保存済みマップから lookup(date, homeId, awayId) を作る。使えない組(v108 より前に保存された [0, 0] など)は、無いものとして扱う */
 function makeXgLookup(savedMap) {
   const entries = (savedMap && savedMap.entries) || {};
-  return (dateStr, homeId, awayId) => entries[xgKey(dateStr, homeId, awayId)] || null;
+  return (dateStr, homeId, awayId) => { const e = entries[xgKey(dateStr, homeId, awayId)]; return usableXg(e) ? e : null; };
+}
+/** 保存済みマップの中身の数(全部・使える組・使えない組)。使えない組 = 値が無かったのを 0 と読み違えて保存した疑いのある [0, 0] など */
+function summarizeXgMap(savedMap) {
+  const entries = (savedMap && savedMap.entries && typeof savedMap.entries === "object") ? savedMap.entries : {};
+  let total = 0, usable = 0, zeroPair = 0;
+  for (const k of Object.keys(entries)) {
+    total++;
+    const e = entries[k];
+    if (usableXg(e)) usable++;
+    else if (Array.isArray(e) && e[0] === 0 && e[1] === 0) zeroPair++;
+  }
+  return { entries: total, usable, unusable: total - usable, zeroPair };
 }
 
-module.exports = { XG_MAP_KEY, MAX_ENTRIES, xgKey, extractXg, pruneEntries, collectRecentXg, makeXgLookup };
+module.exports = { XG_MAP_KEY, MAX_ENTRIES, MAX_XG, xgKey, parseXgValue, usableXg, extractXg, pruneEntries, collectRecentXg, makeXgLookup, summarizeXgMap };

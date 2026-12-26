@@ -27,12 +27,15 @@ const {
   evaluate, compare, shouldAdopt, splitByTime, formatComparisonJa,
   consistencyReport, shouldAdoptWithConsistency, formatLeagueTableJa,
   evaluateGen, consistencyReportGen, // v106.1: 合間に画面への返事をはさめる本体
+  perMatchLossesGen, // v108: xG の混ぜ率(α)の採否を、試合ごとの損失の差で確かめる
 } = require("./modelBacktest");
 const {
   backfillSeasons, buildTrainingRows, buildTrainingRowsGen, saveDataset, loadDataset, DEFAULT_BACKFILL_LEAGUES, ROWS_VERSION, buildTeamNamesById,
   ensureLeagueChecks, summarizeLeagueChecks, seasonsForLeague, activateFromMeta, // v102 ★2: リーグの照合・有効化・リーグ別のシーズン
 } = require("./historicalBackfill");
 const { noteVia } = require("./warnings"); // v92: 黙って続行した失敗の痕跡(deps.noteWarning があれば記録)
+const { usableXg } = require("./xgCollect"); // v108: 使える xG の組か(値が無かったのを 0 と読み違えた [0, 0] などを、学習に混ぜない)
+const xgHistory = require("./xgHistory"); // v108: xG の過去ぶん(止めてあるかどうかを見るだけ。取りに行くのは、呼び出し側が渡す deps.xgHistory)
 const ownElo = require("./ownElo"); // v105 G: 自前Elo(過去試合から計算)
 const contextFeatures = require("./contextFeatures"); // v105 F: 試合の事情(休養日数・欧州カップ戦・終盤の争い・ダービー)
 const seasonRule = require("./seasonRule"); // v105: リーグごとの今のシーズン(暦年のリーグの 1〜6月に前の年を取りに行かない)
@@ -88,6 +91,32 @@ const COARSE_GRID = {
   concededSumSensitivity: [0, 0.1, 0.2, 0.3],
   rho: [0, -0.05, -0.1, -0.15],
 };
+
+/**
+ * v108: xG の混ぜ率(α)の候補を採用してよいかの確認(純関数)。
+ *   base・cand = 検証用の試合1件ごとの対数損失(同じ並び)。差(base − cand)の平均が margin 以上・z が minZ 以上のときだけ passed。
+ */
+const XG_ALPHA_ADOPT_MARGIN = 0.0005;
+const XG_ALPHA_MIN_Z = 1.64;
+function alphaGuardStats(base, cand, alpha) {
+  const out = { alpha, n: 0, gain: null, se: null, z: null, passed: false, minGain: XG_ALPHA_ADOPT_MARGIN, minZ: XG_ALPHA_MIN_Z, reasonJa: null };
+  // 2つの並びは、同じ検証用の試合を、同じ順に採点したもの(長さが違えば、試合ごとの差を取れない = 確かめられない)
+  if (base && cand && base.length !== cand.length) { out.reasonJa = `検証用の試合の数が、α=0(${base.length}件)と候補(${cand.length}件)で違うため、差を確かめられません。α=0(実際の得点だけ)のままにしました。`; return out; }
+  const n = base && cand ? base.length : 0;
+  if (n < 30) { out.reasonJa = `検証用の試合が${n}件で、差を確かめられないため、α=0(実際の得点だけ)のままにしました。`; return out; }
+  let s = 0; for (let i = 0; i < n; i++) s += base[i] - cand[i];
+  const mean = s / n;
+  let v = 0; for (let i = 0; i < n; i++) { const d = base[i] - cand[i] - mean; v += d * d; }
+  const se = Math.sqrt(v / (n - 1) / n);
+  const z = se > 0 ? mean / se : null;
+  const r6 = (x) => Math.round(x * 1e6) / 1e6;
+  out.n = n; out.gain = r6(mean); out.se = r6(se); out.z = z === null ? null : Math.round(z * 100) / 100;
+  out.passed = mean >= XG_ALPHA_ADOPT_MARGIN && z !== null && z >= XG_ALPHA_MIN_Z;
+  out.reasonJa = out.passed
+    ? `検証用の試合${n}件で、α=${alpha} が α=0 より LogLoss を ${out.gain} 下げました(z=${out.z})。条件(${XG_ALPHA_ADOPT_MARGIN} 以上・z ${XG_ALPHA_MIN_Z} 以上)を満たしたため採用しました。`
+    : `検証用の試合${n}件で、α=${alpha} と α=0 の差は ${out.gain}(z=${out.z})で、条件(${XG_ALPHA_ADOPT_MARGIN} 以上・z ${XG_ALPHA_MIN_Z} 以上)に届かないため、α=0(実際の得点だけ)のままにしました(僅差・同点では乗り換えません)。`;
+  return out;
+}
 
 function seasonsToFetch(runAt, count) {
   const m = runAt.getUTCMonth() + 1;
@@ -1169,17 +1198,30 @@ async function tuneModelOnHistoryInner(deps, currentWeights, runAt, opts) {
   }
   // ---- v57: xG(前向き収集ぶん)を行へ付与(レーティングの有効ゴール用) ----
   let xgRowsCount = 0;
-  if (typeof deps.xgLookup === "function" && ds.rows.length) {
+  // v108: xG の過去ぶん(learning/xgHistory.js)。保存してあるぶんを読み、足りない試合を、今夜の上限まで取りに行く(渡されたときだけ)。
+  //   返ってくるのは「試合の番号で xG を引く関数」(止めてある・読めなかった晩は null = これまでどおり、前向きに集めたぶんだけ)
+  let xgHistLookup = null, xgHistRows = 0;
+  if (typeof deps.xgHistory === "function" && ds.rows.length) {
+    try { xgHistLookup = await deps.xgHistory(ds.rows); }
+    catch (e) { noteVia(deps, "xg_history_failed", e); xgHistLookup = null; }
+    if (typeof xgHistLookup !== "function") xgHistLookup = null;
+  }
+  if ((typeof deps.xgLookup === "function" || xgHistLookup) && ds.rows.length) {
+    const fwd = typeof deps.xgLookup === "function" ? deps.xgLookup : null;
     for (const r of ds.rows) {
-      const xg = deps.xgLookup(r.date, r.homeId, r.awayId);
-      if (xg && Number.isFinite(xg[0]) && Number.isFinite(xg[1])) {
+      // 前向きに集めたぶんを先に見て、無ければ過去ぶん。どちらも、使える組(usableXg)だけを行に付ける
+      let xg = fwd ? fwd(r.date, r.homeId, r.awayId) : null;
+      if (!usableXg(xg) && xgHistLookup) { xg = xgHistLookup(r.fixtureId); if (usableXg(xg)) xgHistRows++; }
+      if (usableXg(xg)) {
         r.xgH = xg[0]; r.xgA = xg[1]; xgRowsCount++;
       }
     }
   }
+  xgHistLookup = null; // 引く関数(試合の番号 → xG の表)は、行に付け終わったら手放す(このあとの検証のメモリを増やさない)
   await breath.breathe(); // v106.1: 切れ目
   // αの既定は0(=実ゴールのみ)。選択は後段のグリッドで行う(早期returnでも0を開示)
   let xgAlphaChosen = 0, xgAlphaDetail = null;
+  let xgAlphaGuard = null; // v108: α=0 と、いちばん良かった候補の、試合ごとの損失の差の確認
   let xiChosen = XI_DEFAULT, xiDetail = null; // v71③: 時間減衰ξ(門番付き探索)
 
   if (!ds.rows.length) {
@@ -1268,12 +1310,20 @@ async function tuneModelOnHistoryInner(deps, currentWeights, runAt, opts) {
   //   比較する(リークなし)。改善しなければα=0のまま(=従来と完全同一)。
   if (xgRowsCount >= 300) {
     // v106.1: 候補1つぶんの計算(レーティングの学習と採点)を、合間に画面への返事をはさめる走らせ方にした(計算の中身・候補の順番は同じ)
+    // v108: 候補ごとに、検証用の試合1件ごとの損失も残す(α=0 と比べて、差が偶然でないかを確かめるため。数の配列だけ = 小さい)
+    const alphaGuardOn = xgHistory.optionsOf().enabled;
     const scoreAlpha = async (a) => {
       const rt = await breath.runAsync(fitTeamRatingsGen(train, { nowMs: nowMsForRatings, xgAlpha: a }));
       const testCopy = test.map((r) => ({ ...r }));
       attachRatings(testCopy, rt);
       const ev = await breath.runAsync(evaluateGen(testCopy, base));
-      return { alpha: a, logLoss: ev.measurable ? ev.logLoss : Infinity };
+      let ll = null;
+      if (alphaGuardOn) {
+        const per = await breath.runAsync(perMatchLossesGen(testCopy, base));
+        ll = new Float64Array(per.length);
+        for (let i = 0; i < per.length; i++) ll[i] = per[i].logLoss;
+      }
+      return { alpha: a, logLoss: ev.measurable ? ev.logLoss : Infinity, ll };
     };
     const candidates = [0, 0.3, 0.5, 0.7];
     const scores = [];
@@ -1293,9 +1343,21 @@ async function tuneModelOnHistoryInner(deps, currentWeights, runAt, opts) {
         fineScores.push(await scoreAlpha(rounded));
       }
       const all = scores.concat(fineScores).sort((x, y) => x.logLoss - y.logLoss);
-      if (Number.isFinite(all[0].logLoss) && all[0].alpha !== 0) xgAlphaChosen = all[0].alpha;
+      if (Number.isFinite(all[0].logLoss) && all[0].alpha !== 0) {
+        if (!alphaGuardOn) {
+          xgAlphaChosen = all[0].alpha; // XG_BACKFILL=off の晩は、v107 までと同じ決め方(いちばん良い値をそのまま使う)
+        } else {
+          // ---- v108: α も「僅差・同点では乗り換えない」(ξ・リーグ別ホームと同じ考え方)+ 差が偶然でないことの確認 ----
+          //   これまでは、α=0 より少しでも良ければ乗り換えていた。xG 付きの試合が少ないうちは、候補の差は小数5桁めの揺れでしかない。
+          //   α=0 との差を、検証用の試合1件ごとの損失の差で確かめ、平均の差が 0.0005 以上・z が 1.64 以上のときだけ乗り換える。
+          const zero = scores.find((x) => x.alpha === 0);
+          xgAlphaGuard = alphaGuardStats(zero && zero.ll, all[0].ll, all[0].alpha);
+          if (xgAlphaGuard.passed) xgAlphaChosen = all[0].alpha;
+        }
+      }
     }
-    xgAlphaDetail = { candidates: scores, fineCandidates: fineScores, chosen: xgAlphaChosen, xgRows: xgRowsCount };
+    const slim = (list) => list.map((x) => ({ alpha: x.alpha, logLoss: x.logLoss })); // 試合ごとの損失の配列は、記録に残さない
+    xgAlphaDetail = { candidates: slim(scores), fineCandidates: slim(fineScores), chosen: xgAlphaChosen, xgRows: xgRowsCount, xgRowsFromHistory: xgHistRows, ...(xgAlphaGuard ? { guard: xgAlphaGuard } : {}) };
   } else if (xgRowsCount > 0) {
     xgAlphaDetail = { chosen: 0, xgRows: xgRowsCount, reasonJa: `xG付きの過去試合が${xgRowsCount}件で、α選択に必要な300件に達していません(それまで実ゴールのみで学習)。` };
   }
@@ -1912,4 +1974,5 @@ module.exports = {
   CV_MEMORY_RULE, cvMemoryCheck, corpusCvGateStep,
   // v106.1: 合間に画面への返事をはさめる本体(計算の中身は、名前から Gen を取った同期の関数と同じ)
   buildV105ContextGen, checkAOnCorpusGen, corpusForwardCvGen, ownRecordsGuardGen, corpusCvGateStepGen,
+  alphaGuardStats, XG_ALPHA_ADOPT_MARGIN, XG_ALPHA_MIN_Z, // v108: xG の混ぜ率(α)の採否の確認
 };

@@ -1143,6 +1143,85 @@ function* fitWeightsGradientDescentGen(records, initialWeights, opts) {
   return weights;
 }
 
+/* ============================================================================
+ * v108(2026年12月24日): 「新しい材料を1つ足す」候補
+ * ----------------------------------------------------------------------------
+ * ■ 本番の実測(12/21)
+ *   v105 で足した7つの材料(自前Elo・休養日数・欧州カップ戦の疲れ・終盤の争い・監督交代の直後・先発11人の評価点・ダービー)の重みは、
+ *   どれも 0 のままだった。自社の記録での候補の作り方が「全部の重みを一度に動かす(勾配降下法)」「ホーム補正・フォーム感度の近傍」
+ *   「有害と出た特徴量を外す」の3つで、「重みが 0 の材料を1つだけ動かして確かめる」作り方が無かった。
+ *   全部を一度に動かす候補は、動かす数(約30個)のぶん、たまたまの当たり外れが大きい(12/14 は合格・12/21 は悪化)。
+ *
+ * ■ ここですること
+ *   いまの重みが 0 の特徴量を1つずつ取り上げ、**その重みだけ**を動かして、学習用の記録の損失がいちばん小さくなる値を探す
+ *   (1次元の探索。ほかの重みは一切動かさない)。いちばん損失が下がった特徴量1つだけを動かした重みを、候補として返す。
+ *   候補を作るのは学習用の記録だけ。採用するかは、呼び出し側の交差検証の関門が、ほかの手続きと同じ条件で決める
+ *   (どの特徴量を選ぶかも折ごとにやり直すので、「たくさん試して、たまたま良かったものを選ぶ」ぶんの割り引きは、検証の数字に入る)。
+ *   どの特徴量でも損失が下がらなければ null(= その折は、いまの重みのまま)。
+ * ========================================================================== */
+const INTRODUCE_DEFAULTS = Object.freeze({
+  minRows: 40,          // 学習用の記録の下限・その特徴量が 0 でない記録の下限
+  minShare: 0.05,       // その特徴量が 0 でない記録の割合の下限(材料がほとんど無い特徴量は試さない)
+  coarse: Object.freeze([-0.6, -0.3, -0.1, 0.1, 0.3, 0.6]), // 粗い探索の点(0 は、いまの重み = 土台の損失)
+  maxAbs: 1,            // 探す範囲(重みの絶対値の上限)。粗い探索の端の点が最良のときは、ここまで詰める
+  refineSteps: 9,       // 粗い探索の最良の点のまわりを、黄金分割で詰める回数
+  minTrainGain: 1e-5,   // 学習用の記録での損失の下がり幅が、これ以下なら「下がっていない」
+});
+/** 途中で止められる計算(損失を1回計算するごとに切れ目)。@returns {{weights, key, feature, value, trainLoss, baseLoss, trainGain, tried, skipped}|null}
+ *   tried = 試した特徴量ごとの結果・skipped = 記録が少なくて試さなかった特徴量の数 */
+function* introduceOneGen(records, currentWeights, opts) {
+  const o = { ...INTRODUCE_DEFAULTS, ...(opts || {}) };
+  const usable = (records || []).filter((r) => r && r.actualWinner && r.features);
+  // (記録が minRows 件より少ないときは、下の「その特徴量が 0 でない記録の数」の条件で、どの特徴量も試さない = 候補なし)
+  const base = { ...EXTENDED_DEFAULT_WEIGHTS, ...(currentWeights || {}) };
+  const nllOpts = opts && opts.sampleWeightOf ? { sampleWeightOf: opts.sampleWeightOf } : undefined;
+  const baseLoss = yield* computeNegativeLogLikelihoodGen(usable, base, nllOpts);
+  if (!Number.isFinite(baseLoss)) return null;
+  const GOLD = (Math.sqrt(5) - 1) / 2;
+  const tried = [];
+  let best = null, skipped = 0;
+  const pairs = [...Object.entries(FEATURE_WEIGHT_MAP), ...Object.entries(FEATURE_SUM_WEIGHT_MAP)];
+  for (const [fKey, wKey] of pairs) {
+    if (!LEARNABLE_KEYS.includes(wKey)) continue;
+    if (Math.abs(Number(base[wKey]) || 0) > 1e-12) continue; // すでに重みの付いている材料は、ほかの手続きの持ち場
+    let nonZero = 0;
+    for (const r of usable) { const v = r.features[fKey]; if (typeof v === "number" && Number.isFinite(v) && v !== 0) nonZero++; }
+    if (nonZero < Math.max(o.minRows, o.minShare * usable.length)) { skipped++; continue; } // この特徴量が入っている記録が少ない
+    const bound = [-Math.abs(o.maxAbs), Math.abs(o.maxAbs)];
+    const lossAt = function* (v) {
+      const l = yield* computeNegativeLogLikelihoodGen(usable, { ...base, [wKey]: v }, nllOpts);
+      return Number.isFinite(l) ? l : Infinity;
+    };
+    // 粗い探索(0 = いまの重みの損失は baseLoss)
+    const pts = [{ v: 0, l: baseLoss }];
+    for (const v of o.coarse) { if (v < bound[0] || v > bound[1]) continue; pts.push({ v, l: yield* lossAt(v) }); }
+    pts.sort((a, b) => a.v - b.v);
+    let bi = 0; for (let i = 1; i < pts.length; i++) if (pts[i].l < pts[bi].l) bi = i;
+    // 最良の点の両隣を端にして、黄金分割で詰める(端の点が最良なら、可動範囲の端まで)
+    let lo = bi > 0 ? pts[bi - 1].v : bound[0], hi = bi < pts.length - 1 ? pts[bi + 1].v : bound[1];
+    let bestV = pts[bi].v, bestL = pts[bi].l;
+    let x1 = hi - GOLD * (hi - lo), x2 = lo + GOLD * (hi - lo);
+    let l1 = yield* lossAt(x1), l2 = yield* lossAt(x2);
+    for (let i = 0; i < o.refineSteps; i++) {
+      if (l1 < bestL) { bestL = l1; bestV = x1; }
+      if (l2 < bestL) { bestL = l2; bestV = x2; }
+      if (l1 <= l2) { hi = x2; x2 = x1; l2 = l1; x1 = hi - GOLD * (hi - lo); l1 = yield* lossAt(x1); }
+      else { lo = x1; x1 = x2; l1 = l2; x2 = lo + GOLD * (hi - lo); l2 = yield* lossAt(x2); }
+    }
+    if (l1 < bestL) { bestL = l1; bestV = x1; }
+    if (l2 < bestL) { bestL = l2; bestV = x2; }
+    const value = Math.round(bestV * 1e6) / 1e6;
+    const gain = baseLoss - bestL;
+    tried.push({ key: wKey, feature: fKey, nonZero, value, trainGain: Math.round(gain * 1e6) / 1e6 });
+    if (value !== 0 && gain > o.minTrainGain && (!best || bestL < best.trainLoss)) best = { key: wKey, feature: fKey, value, trainLoss: bestL };
+  }
+  if (!best) return null;
+  const weights = { ...base, [best.key]: best.value };
+  if (!isSaneWeights(weights)) return null;
+  return { weights, key: best.key, feature: best.feature, value: best.value, trainLoss: best.trainLoss, baseLoss, trainGain: baseLoss - best.trainLoss, tried, skipped };
+}
+function introduceOne(records, currentWeights, opts) { return breath.runSync(introduceOneGen(records, currentWeights, opts)); }
+
 /**
  * 重みオブジェクトが「保存してよい状態か」を検査する。
  * 第5次監査の指摘への対応: これまで学習結果を無条件に Upstash へ書いていたため、
@@ -1248,6 +1327,7 @@ function describeWeightsHistoryEntry(entry) {
     : methodName === "draw_by_league" ? "引き分けの調整(リーグ群別)" // v103 ★5
     : methodName === "corpus_check_revert" ? "自社の記録で学んだ重みの取り消し(過去試合で悪化)" // v105
     : methodName.indexOf("ablation_") === 0 ? "有害と出た特徴量の見直し"
+    : methodName.indexOf("introduce_") === 0 ? "新しい材料を1つ足す" // v108
     : "基本モデル(v1・フォーム差のみ)";
   if (!entry.adopted) {
     return {
@@ -2063,6 +2143,7 @@ function applyMarketBlend(homeLambda, awayLambda, rho, marketImplied, w) {
 }
 
 module.exports = {
+  introduceOneGen, introduceOne, INTRODUCE_DEFAULTS, // v108: 新しい材料を1つ足す候補
   missingFeaturesOf, // v98
   V105_FEATURE_KEYS, // v105
   NOT_FETCHABLE_KEYS, LEGACY_UNCOUNTED_MISSING_KEYS, fetchableMissingOf, isCountableFailureReason, countableFailureReasons, // v105.1
