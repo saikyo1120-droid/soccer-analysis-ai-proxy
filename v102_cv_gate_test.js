@@ -252,7 +252,8 @@ async function runWith(records, storedWeights, env) {
     assert.strictEqual(mock.progressLog[mock.progressLog.length - 1].finished, true, "最後は完了の記録で終わる");
     assert.strictEqual(g.mode, "cv"); assert.strictEqual(g.folds, 5); assert.strictEqual(g.minLogLossGain, 0.001); assert.strictEqual(g.minZ, 1.64);
     assert.strictEqual(g.records, 700); assert.strictEqual(g.validSize, 700, "5つのかたまり全部が検証に使われる(以前は3割=210件だけ)");
-    assert.strictEqual(g.procedures.length, 3); assert.deepStrictEqual(g.procedures.map((p) => p.name), ["grid_search_v1", "gradient_descent_v2", "ablation"]);
+    // v108: 4つめの手続き「新しい材料を1つ足す」(重みが 0 の材料を1つだけ動かして確かめる)が加わった(INTRO_PROCEDURE=off なら、これまでの3つ。v108_test.js の E1)
+    assert.strictEqual(g.procedures.length, 4); assert.deepStrictEqual(g.procedures.map((p) => p.name), ["grid_search_v1", "gradient_descent_v2", "ablation", "introduce_one"]);
     assert.ok(g.passed >= 1 && g.adoptedGate === "cv", JSON.stringify({ passed: g.passed, adopted: g.adoptedGate, reason: g.reasonJa }));
     assert.ok(g.z >= 1.64 && g.pooledGain >= 0.001 && Number.isFinite(g.pooledSe) && g.pooledSe > 0);
     const gdp = g.procedures.find((p) => p.name === "gradient_descent_v2");

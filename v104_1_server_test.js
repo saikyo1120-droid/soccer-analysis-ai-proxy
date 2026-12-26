@@ -394,6 +394,10 @@ function extractFunction(html, name) {
       // v107: 今夜の学習の記録(総得点のモデル・オッズの賭け式の実測・オッズ無しの試合用の重みの判定)
       goalsModel: { fitted: true, saved: true, adopted: true, chosen: "S", level: { use: true, changed: true } }, oddsMarkets: { responses: 40, withBookmakers: 33, withTotals: 31, withBtts: 30, betNamesTop: [{ name: "5:Goals Over/Under", n: 31 }] },
       noOddsWeights: { evaluated: true, saved: true, adopted: true, usedToday: 3, altStampedToday: 5, blockedToday: 2 },
+      // v108: 今夜の学習の記録(長い記憶・スコアの形の測定・xG の過去ぶん)
+      experience: { enabled: true, ok: true, total: 3210, appendedToday: 64, recoveredToday: 0, olderForLearning: 1210, recovery: { done: true, recovered: 1190 }, byMonth: { "2026-12": 1500 } },
+      scoreShape: { v: 1, available: true, tables: { current: { n: 3100, cells: [{ key: "1-1", expected: 340.2, actual: 361, ratio: 1.061, z: 1.2 }], totals: [], margins: [] }, level: { n: 3100, cells: [], totals: [], margins: [] }, shown: { n: 0, cells: [], totals: [], margins: [] } }, largest: { current: [], level: [], shown: [] }, noteJa: "測るだけ" },
+      xgHistory: { enabled: true, ran: true, mode: "batch", callsToday: 300, fetchedToday: 6000, withXgToday: 5400, coverage: { fixtures: 43196, withXg: 6609, pct: 15.3 }, alpha: { chosen: 0, xgRows: 6609, detail: { chosen: 0 } } },
       universe: { coreClubsUpdated: 192, coreClubsPlanned: 192, skipped: [{ stage: "teamIdentity", reasonJa: "バイエルン・ミュンヘンの照合先が誤っていたため…照合し直しました。" }], errors: [], unresolvedClubs: [],
         identity: { checked: 190, verified: 188, healed: 1, cleared: 0, deferred: 0, suspectKept: 2 },
         identityFixes: [{ nameEn: "Bayern Munich", nameJa: "バイエルン・ミュンヘン", status: "healed", previousTeamId: 9001, previousApiName: "Bayern Munich W", teamId: 157, apiName: "Bayern München", evidenceJa: "提供元での登録名が「Bayern Munich W」でした", viaJa: "所属リーグの順位表(リーグID 78)" }],
@@ -425,6 +429,12 @@ function extractFunction(html, name) {
     assert.ok(/安全弁/.test(b.noOddsWeights.noteJa) && /実際の得点/.test(b.goalsModel.noteJa));
     // 今夜の学習の記録は、成長ログからそのまま(それぞれの欄へ)
     assert.deepStrictEqual([b.goalsModel.today.level.use, b.oddsMarkets.withTotals, b.oddsMarkets.betNamesTop[0].name, b.noOddsWeights.today.usedToday, b.noOddsWeights.today.blockedToday], [true, 31, "5:Goals Over/Under", 3, 2]);
+    // v108: 長い記憶・スコアの形の測定・xG の過去ぶんも、成長ログからそのまま(それぞれの欄へ)。長い記憶と xG には説明の文が付く
+    assert.deepStrictEqual([b.experience.total, b.experience.appendedToday, b.experience.olderForLearning, b.experience.recovery.done, b.experience.byMonth["2026-12"]], [3210, 64, 1210, true, 1500]);
+    assert.ok(/勝敗の予想の重みの学習\(交差検証\)には使っていません/.test(b.experience.noteJa) && /olderForLearning/.test(b.experience.noteJa));
+    assert.deepStrictEqual([b.scoreShape.available, b.scoreShape.tables.current.n, b.scoreShape.tables.current.cells[0].key, b.scoreShape.tables.current.cells[0].actual], [true, 3100, "1-1", 361]);
+    assert.deepStrictEqual([b.xgHistory.mode, b.xgHistory.callsToday, b.xgHistory.coverage.pct, b.xgHistory.alpha.chosen], ["batch", 300, 15.3, 0]);
+    assert.ok(/統計的に良いときだけ/.test(b.xgHistory.noteJa) && /もう一度確かめてから/.test(b.xgHistory.noteJa));
     assert.strictEqual(b.confidenceTiers.model.available, true); assert.deepStrictEqual(b.confidenceTiers.model.thresholds, { tS: 0.7, tA: 0.6, tSkip: 0.5 });
     assert.ok(/S: 自信70%以上/.test(b.confidenceTiers.model.thresholdsJa));
     assert.deepStrictEqual(b.confidenceTiers.today.stampedToday, { S: 3, A: 9, B: 14, skip: 11, none: 6 });
@@ -457,6 +467,7 @@ function extractFunction(html, name) {
     assert.strictEqual(b2.confidenceTiers.model.available, false); assert.strictEqual(b2.confidenceTiers.today, null); assert.strictEqual(b2.updates.universeIdentity, null); assert.deepStrictEqual(b2.updates.universeIdentityFixes, []);
     // v107 の項目: 成長ログに無いものは null(作らない)。保存してあるモデル・状態は、そのまま出る
     assert.deepStrictEqual([b2.goalsModel.today, b2.noOddsWeights.today, b2.oddsMarkets], [null, null, null]); assert.strictEqual(b2.goalsModel.model.chosen, "S");
+    assert.deepStrictEqual([b2.experience, b2.scoreShape, b2.xgHistory], [null, null, null]); // v108 の項目も、成長ログに無ければ null
     store.delete("learn:goals:model"); store.delete("learn:weights:noodds"); V97.clearCache();
     const b3 = JSON.parse((await get(`/api/learning/daily-report?d=${Date.now() + 5}`)).text);
     assert.deepStrictEqual([b3.goalsModel.model.available, b3.goalsModel.model.adopted, b3.noOddsWeights.state.available, b3.noOddsWeights.state.adopted], [false, false, false, false]);

@@ -144,7 +144,11 @@ function createFullMockRedis() {
     const memo = first.apiRunMemo;
     assert.ok(memo && Number.isFinite(memo.misses) && Number.isFinite(memo.hits) && Number.isFinite(memo.entries), JSON.stringify(memo));
     // 提供元に届いた「記憶の対象の問い合わせ」=(記憶を通って初めて出たもの)+(記憶を通らなかったもの)
-    assert.strictEqual(memoEligible - memo.misses, 80 + 16, `記憶を通らなかった問い合わせは ${memoEligible - memo.misses} 件(取り直し80+照合16 = 96 のはず)`);
+    // v108: ④-b は、xG の過去ぶん(/fixtures?ids=…。1回の応答に20試合ぶんの試合統計が入る)も取りに行く。これも記憶を通さない(抱えない)。
+    //   この世界の提供元は、番号の指定に空の応答を返すので、1回だけ頼んで、その晩はやめる(「無かった」とは書かない)
+    const xgHistoryCalls = api.calls.filter((c) => c[0] === "/fixtures" && c[1] && c[1].ids).length;
+    assert.strictEqual(xgHistoryCalls, 1, `xG の過去ぶんの問い合わせが ${xgHistoryCalls} 回`);
+    assert.strictEqual(memoEligible - memo.misses, 80 + 16 + xgHistoryCalls, `記憶を通らなかった問い合わせは ${memoEligible - memo.misses} 件(取り直し80+照合16+xG の過去ぶん${xgHistoryCalls} = ${96 + xgHistoryCalls} のはず)`);
     assert.strictEqual(memo.entries, memo.misses, "失敗の無い実行では、記憶が抱える数 = 初めて出た問い合わせの数");
     // 学習データ
     const tune = first.modelTuning;
